@@ -1,0 +1,221 @@
+import type { PipState } from "./car";
+import { clamp01, formatTime, padScore } from "./math";
+
+export type QualityLevel = "high" | "low";
+
+export interface UIHandlers {
+  onStart: () => void;
+  onResume: () => void;
+  onRestart: () => void;
+  onQuality: (quality: QualityLevel) => void;
+  onAudioToggle: () => void;
+}
+
+export interface HudData {
+  lapTime: number;
+  lapRunning: boolean;
+  bestLap: number | null;
+  lapCount: number;
+  speedKmh: number;
+  gear: string;
+  score: number;
+  integrity: number;
+  pips: Record<"front" | "left" | "right" | "rear", PipState>;
+  sector: number;
+}
+
+export interface CinemaCaption {
+  kicker: string;
+  title: string;
+  meta: string;
+  code: string;
+}
+
+function byId<T extends Element>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Elemento UI mancante: #${id}`);
+  return el as unknown as T;
+}
+
+export class GameUI {
+  private app = byId<HTMLDivElement>("app");
+  private loading = byId<HTMLDivElement>("loading");
+  private menu = byId<HTMLDivElement>("menu");
+  private pause = byId<HTMLDivElement>("pause");
+  private hud = byId<HTMLDivElement>("hud");
+  private lapTime = byId<HTMLSpanElement>("lap-time");
+  private bestTime = byId<HTMLSpanElement>("best-time");
+  private lapCount = byId<HTMLSpanElement>("lap-count");
+  private speedValue = byId<HTMLSpanElement>("speed-value");
+  private speedArc = byId<SVGPathElement>("speed-arc");
+  private gearValue = byId<HTMLElement>("gear-value");
+  private crashScore = byId<HTMLSpanElement>("crash-score");
+  private integrityFill = byId<HTMLElement>("integrity-fill");
+  private integrityValue = byId<HTMLSpanElement>("integrity-value");
+  private sectorValue = byId<HTMLElement>("sector-value");
+  private pips = Array.from(document.querySelectorAll<HTMLElement>("#damage-pips i"));
+  private slowmoBadge = byId<HTMLDivElement>("slowmo-badge");
+  private slowmoShot = byId<HTMLElement>("slowmo-shot");
+  private crashKicker = byId<HTMLSpanElement>("crash-kicker");
+  private crashTitle = byId<HTMLElement>("crash-title");
+  private crashMeta = byId<HTMLSpanElement>("crash-meta");
+  private toast = byId<HTMLDivElement>("toast");
+  private canvas = byId<HTMLCanvasElement>("game");
+  private menuAudio = byId<HTMLButtonElement>("menu-audio");
+  private pauseAudio = byId<HTMLButtonElement>("pause-audio");
+  private startBtn = byId<HTMLButtonElement>("start-btn");
+  private resumeBtn = byId<HTMLButtonElement>("resume-btn");
+  private restartBtn = byId<HTMLButtonElement>("restart-btn");
+  private pauseBest = byId<HTMLElement>("pause-best");
+  private pauseCrashes = byId<HTMLElement>("pause-crashes");
+  private pauseScore = byId<HTMLElement>("pause-score");
+  private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
+  private quality: QualityLevel = "high";
+  private lastHud: Record<string, string | number> = {};
+  private toastTimeout: number | null = null;
+  private loadingSub = byId<HTMLParagraphElement>("loading-sub");
+
+  constructor(handlers: UIHandlers) {
+    this.startBtn.addEventListener("click", () => handlers.onStart());
+    this.resumeBtn.addEventListener("click", () => handlers.onResume());
+    this.restartBtn.addEventListener("click", () => handlers.onRestart());
+    for (const btn of this.qualityButtons) {
+      btn.addEventListener("click", () => {
+        const q = btn.dataset.quality as QualityLevel;
+        handlers.onQuality(q);
+      });
+    }
+    this.menuAudio.addEventListener("click", () => handlers.onAudioToggle());
+    this.pauseAudio.addEventListener("click", () => handlers.onAudioToggle());
+  }
+
+  setLoadingSub(text: string): void {
+    this.loadingSub.textContent = text;
+  }
+
+  finishLoading(): void {
+    this.loading.classList.add("is-done");
+  }
+
+  hideMenu(): void {
+    this.menu.classList.add("is-hidden");
+    this.app.classList.remove("is-menu");
+    this.hud.classList.remove("is-hidden");
+  }
+
+  showMenu(): void {
+    this.menu.classList.remove("is-hidden");
+    this.app.classList.add("is-menu");
+    this.hud.classList.add("is-hidden");
+  }
+
+  showPause(stats: { best: number | null; crashes: number; score: number }): void {
+    this.pauseBest.textContent = formatTime(stats.best);
+    this.pauseCrashes.textContent = String(stats.crashes);
+    this.pauseScore.textContent = padScore(stats.score);
+    this.pause.classList.remove("is-hidden");
+    window.setTimeout(() => this.resumeBtn.focus(), 60);
+  }
+
+  hidePause(): void {
+    this.pause.classList.add("is-hidden");
+    this.canvas.focus({ preventScroll: true });
+  }
+
+  setQuality(quality: QualityLevel): void {
+    this.quality = quality;
+    for (const btn of this.qualityButtons) {
+      btn.classList.toggle("is-active", btn.dataset.quality === quality);
+    }
+  }
+
+  getQuality(): QualityLevel {
+    return this.quality;
+  }
+
+  setAudioMuted(muted: boolean): void {
+    const label = muted ? "AUDIO OFF" : "AUDIO ON";
+    const html = `<span class="audio-icon" aria-hidden="true"></span> ${label}`;
+    for (const btn of [this.menuAudio, this.pauseAudio]) {
+      btn.classList.toggle("is-active", !muted);
+      btn.setAttribute("aria-pressed", String(!muted));
+      btn.innerHTML = html;
+    }
+  }
+
+  setCinema(active: boolean, caption?: CinemaCaption): void {
+    this.app.classList.toggle("cinema-active", active);
+    this.slowmoBadge.classList.toggle("is-active", active);
+    if (active && caption) {
+      this.crashKicker.textContent = caption.kicker;
+      this.crashTitle.textContent = caption.title;
+      this.crashMeta.textContent = caption.meta;
+      this.slowmoShot.textContent = caption.code;
+    }
+  }
+
+  showToast(text: string, duration = 1900): void {
+    this.toast.textContent = text;
+    this.toast.classList.add("is-visible");
+    if (this.toastTimeout !== null) window.clearTimeout(this.toastTimeout);
+    this.toastTimeout = window.setTimeout(() => {
+      this.toast.classList.remove("is-visible");
+      this.toastTimeout = null;
+    }, duration);
+  }
+
+  updateHud(data: HudData, force = false): void {
+    const lapText = formatTime(data.lapRunning ? data.lapTime : 0);
+    const bestText = formatTime(data.bestLap);
+    const speed = Math.round(data.speedKmh).toString().padStart(3, "0");
+    const score = padScore(data.score);
+    const lap = String(data.lapCount).padStart(2, "0");
+    const sector = `SETTORE ${data.sector}`;
+    const integrityPct = Math.round(clamp01(data.integrity) * 100);
+
+    if (force || this.lastHud.lapTimeText !== lapText) {
+      this.lapTime.textContent = lapText;
+      this.lastHud.lapTimeText = lapText;
+    }
+    if (force || this.lastHud.bestTimeText !== bestText) {
+      this.bestTime.textContent = bestText;
+      this.lastHud.bestTimeText = bestText;
+    }
+    if (force || this.lastHud.lapCount !== lap) {
+      this.lapCount.textContent = lap;
+      this.lastHud.lapCount = lap;
+    }
+    if (force || this.lastHud.speedKmh !== speed) {
+      this.speedValue.textContent = speed;
+      this.lastHud.speedKmh = speed;
+      const ratio = clamp01(data.speedKmh / 300);
+      this.speedArc.style.strokeDashoffset = String(100 - ratio * 100);
+    }
+    if (force || this.lastHud.gear !== data.gear) {
+      this.gearValue.textContent = data.gear;
+      this.lastHud.gear = data.gear;
+    }
+    if (force || this.lastHud.score !== score) {
+      this.crashScore.textContent = score;
+      this.lastHud.score = score;
+    }
+    if (force || this.lastHud.integrity !== integrityPct) {
+      this.integrityValue.textContent = `${integrityPct}%`;
+      this.integrityFill.style.transform = `scaleX(${clamp01(data.integrity)})`;
+      this.lastHud.integrity = integrityPct;
+    }
+    if (force || this.lastHud.sector !== sector) {
+      this.sectorValue.textContent = sector;
+      this.lastHud.sector = sector;
+    }
+    for (const pip of this.pips) {
+      const part = pip.dataset.part as keyof typeof data.pips;
+      const state = data.pips[part];
+      if (force || this.lastHud[`pip-${part}`] !== state) {
+        pip.classList.remove("warn", "bad", "lost");
+        if (state !== "ok") pip.classList.add(state);
+        this.lastHud[`pip-${part}`] = state;
+      }
+    }
+  }
+}

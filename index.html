@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0d14" />
+    <meta
+      name="description"
+      content="OTTO — guida una supercar su un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
+    />
+    <title>OTTO — Crash Circuit</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/fonts.css" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app is-menu">
+      <canvas id="game" aria-label="Circuito di guida OTTO"></canvas>
+
+      <div class="screen-vignette" aria-hidden="true"></div>
+      <div class="cinema-bars" aria-hidden="true">
+        <i class="bar bar-top"></i>
+        <i class="bar bar-bottom"></i>
+      </div>
+
+      <!-- ───────────── HUD ───────────── -->
+      <div id="hud" class="hud is-hidden">
+        <section class="hud-panel timing-card">
+          <div class="timing-main">
+            <span class="label">TEMPO GIRO</span>
+            <span id="lap-time" class="mono time-big">00:00.000</span>
+          </div>
+          <div class="timing-sub">
+            <div><span class="label">MIGLIORE</span><span id="best-time" class="mono">--:--.---</span></div>
+            <div><span class="label">GIRO</span><span id="lap-count" class="mono">01</span></div>
+          </div>
+        </section>
+
+        <div class="hud-top-center">
+          <div id="slowmo-badge" class="slowmo-badge">
+            <span class="pulse-dot"></span>
+            <span>RALLENTATORE</span>
+            <b id="slowmo-shot">REGIA 01</b>
+          </div>
+        </div>
+
+        <section class="hud-top-right">
+          <div class="hud-panel score-card">
+            <span class="label">DANNI DA INCIDENTE</span>
+            <div class="score-value"><span id="crash-score" class="mono">00000</span><small>PT</small></div>
+          </div>
+          <div class="hud-panel integrity-card">
+            <div class="integrity-head">
+              <span class="label">INTEGRITÀ AUTO</span>
+              <span id="integrity-value" class="mono">100%</span>
+            </div>
+            <div class="integrity-bar"><i id="integrity-fill"></i></div>
+          </div>
+        </section>
+
+        <section class="speedo" aria-label="Tachimetro">
+          <svg viewBox="0 0 180 180" aria-hidden="true">
+            <path class="gauge-shadow" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+            <path class="gauge-track" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+            <path id="speed-arc" class="gauge-fill" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+          </svg>
+          <div class="speedo-center">
+            <span id="speed-value" class="mono speed-number">000</span>
+            <span class="speed-unit">KM/H</span>
+            <span class="gear-chip">MARCIA <b id="gear-value" class="mono">N</b></span>
+          </div>
+        </section>
+
+        <section class="hud-panel telemetry-card">
+          <div class="telemetry-head">
+            <span class="label">PISTA</span>
+            <span class="track-name">OTTO RING · <b id="sector-value">SETTORE 1</b></span>
+          </div>
+          <div class="telemetry-row">
+            <span class="label">ASSETTO</span>
+            <div class="damage-pips" id="damage-pips" aria-label="Stato pannelli">
+              <i data-part="front" title="Anteriore"></i>
+              <i data-part="left" title="Lato sinistro"></i>
+              <i data-part="right" title="Lato destro"></i>
+              <i data-part="rear" title="Posteriore"></i>
+            </div>
+          </div>
+          <div class="key-hints">
+            <span><kbd>WASD</kbd> guida</span>
+            <span><kbd>Spazio</kbd> freno a mano</span>
+            <span><kbd>C</kbd> camera</span>
+            <span><kbd>R</kbd> recupera</span>
+            <span><kbd>P</kbd> pausa</span>
+          </div>
+        </section>
+
+        <div id="toast" class="toast" role="status"></div>
+      </div>
+
+      <!-- ───────────── Didascalia cinematografica ───────────── -->
+      <div id="cinema-caption" class="cinema-caption" aria-hidden="true">
+        <span id="crash-kicker" class="cinema-kicker">INCIDENTE</span>
+        <strong id="crash-title" class="cinema-title">IMPATTO ANTERIORE</strong>
+        <span id="crash-meta" class="cinema-meta">REGIA 01 · ORBITALE</span>
+      </div>
+
+      <!-- ───────────── Menu principale ───────────── -->
+      <div id="menu" class="overlay menu-overlay">
+        <div class="menu-content">
+          <div class="brand-lockup">
+            <div class="brand-mark" aria-hidden="true"><span>8</span></div>
+            <div class="brand-text">
+              <span class="brand-kicker">CRASH CIRCUIT</span>
+              <span class="brand-name">OTTO</span>
+            </div>
+          </div>
+
+          <h1 class="menu-title">
+            VELOCITÀ.<br />
+            IMPATTO.<br />
+            <em>SPETTACOLO.</em>
+          </h1>
+
+          <p class="menu-lede">
+            Una supercar, un circuito ad otto sospeso nel tramonto e nessuna curva al sicuro.
+            Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
+          </p>
+
+          <ul class="feature-row" aria-label="Caratteristiche">
+            <li><i></i>Mesh deformabile in tempo reale</li>
+            <li><i></i>Detriti e vetri fisici</li>
+            <li><i></i>Regia slow-motion dinamica</li>
+          </ul>
+
+          <div class="menu-actions">
+            <button id="start-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">ACCENDI IL MOTORE</span>
+              <span class="btn-meta">Premi Invio</span>
+            </button>
+            <div class="menu-options">
+              <div class="segmented" role="group" aria-label="Qualità grafica">
+                <span class="seg-label">GRAFICA</span>
+                <button type="button" class="seg-btn is-active" data-quality="high">ALTA</button>
+                <button type="button" class="seg-btn" data-quality="low">PRESTAZIONI</button>
+              </div>
+              <button id="menu-audio" type="button" class="chip-btn is-active" aria-pressed="true">
+                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div class="footer-controls">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> guida</span>
+            <span><kbd>Spazio</kbd> freno a mano</span>
+            <span><kbd>C</kbd> telecamera</span>
+            <span><kbd>R</kbd> recupera</span>
+            <span><kbd>P</kbd> pausa</span>
+          </div>
+          <span class="footer-note">DESKTOP · THREE.JS + RAPIER · v1.0</span>
+        </div>
+      </div>
+
+      <!-- ───────────── Pausa ───────────── -->
+      <div id="pause" class="overlay pause-overlay is-hidden">
+        <div class="pause-card">
+          <span class="eyebrow">SESSIONE IN PAUSA</span>
+          <h2>PAUSA</h2>
+          <div class="pause-stats">
+            <div><span class="label">MIGLIOR GIRO</span><b id="pause-best" class="mono">--:--.---</b></div>
+            <div><span class="label">INCIDENTI</span><b id="pause-crashes" class="mono">0</b></div>
+            <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
+          </div>
+          <div class="pause-actions">
+            <button id="resume-btn" type="button" class="btn btn-primary"><span class="btn-label">RIPRENDI</span><span class="btn-meta">P / Esc</span></button>
+            <button id="restart-btn" type="button" class="btn btn-ghost">RIPARA E RICOMINCIA</button>
+          </div>
+          <div class="pause-options">
+            <div class="segmented" role="group" aria-label="Qualità grafica">
+              <span class="seg-label">GRAFICA</span>
+              <button type="button" class="seg-btn is-active" data-quality="high">ALTA</button>
+              <button type="button" class="seg-btn" data-quality="low">PRESTAZIONI</button>
+            </div>
+            <button id="pause-audio" type="button" class="chip-btn is-active" aria-pressed="true">
+              <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────── Caricamento ───────────── -->
+      <div id="loading" class="loading-screen">
+        <div class="loading-mark"><span>8</span></div>
+        <p class="loading-title">OTTO</p>
+        <p class="loading-sub" id="loading-sub">PREPARAZIONE DELLA PISTA…</p>
+        <div class="loading-bar"><i></i></div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
