@@ -93,6 +93,11 @@ export class GameUI {
     this.loadingSub.textContent = text;
   }
 
+  /** Attiva classi e testi dell'interfaccia touch (comandi, hint, menu). */
+  setTouchMode(enabled: boolean): void {
+    this.app.classList.toggle("is-touch", enabled);
+  }
+
   finishLoading(): void {
     this.loading.classList.add("is-done");
   }

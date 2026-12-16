@@ -22,20 +22,23 @@ yarn preview      # anteprima della build
 yarn test         # test unitari (Vitest)
 ```
 
-Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera. La prima volta scegli **Alta** o **Prestazioni** nel menu; la scelta viene ricordata.
+Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera, oppure su smartphone Android in orizzontale con i comandi touch. La prima volta scegli **Alta** o **Prestazioni** nel menu; la scelta viene ricordata. Su smartphone **Prestazioni** è consigliata per privilegiare la fluidità.
 
 ## Comandi
 
-| Azione | Tasto |
-| --- | --- |
-| Accelerare / frenare e retromarcia | `W` / `S` oppure frecce su / giù |
-| Sterzare | `A` / `D` oppure frecce sinistra / destra |
-| Freno a mano | `Spazio` |
-| Cambiare telecamera | `C` (Inseguimento → Ravvicinata → Panoramica) |
-| Recuperare l'auto in pista | `R` |
-| Pausa / riprendi | `P` o `Esc` |
-| Audio on/off | `M` o pulsante nel menu |
-| Avviare / riprendere | `Invio` |
+| Azione | Tastiera | Touch (Android) |
+| --- | --- | --- |
+| Accelerare | `W` o freccia su | tieni premuto `GAS` |
+| Frenare / retromarcia | `S` o freccia giù | tieni premuto `FRENO` |
+| Sterzare | `A` / `D` oppure frecce sinistra / destra | `SINISTRA` / `DESTRA` |
+| Freno a mano | `Spazio` | `FRENO A MANO` |
+| Cambiare telecamera | `C` (Inseguimento → Ravvicinata → Panoramica) | `CAMERA` |
+| Recuperare l'auto in pista | `R` | `RECUPERA` |
+| Pausa / riprendi | `P` o `Esc` | `PAUSA` / `RIPRENDI` |
+| Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
+| Avviare / riprendere | `Invio` | tocca il pulsante |
+
+I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
 
 ## Cosa c'è nel gioco
 
@@ -77,10 +80,12 @@ src/game/
   audio.ts                 sintesi Web Audio
   camera.ts                inseguimento, menu, regia slow-motion
   slowmo.ts                curva temporale del rallentatore
-  input.ts                 tastiera con assi smorzati
+  input.ts                 tastiera e stato touch con assi smorzati
+  touch.ts                 comandi touch multi-dito e rilevamento dispositivo
   ui.ts                    DOM/HUD
   textures.ts              texture procedurali (asfalto, erba, ghiaia, banner...)
 tests/deformation.test.ts  test unitari su deformazione, frattura, tempo
+tests/input.test.ts        test unitari su comandi touch e smorzamento assi
 ```
 
 ## Note tecniche
@@ -90,7 +95,7 @@ tests/deformation.test.ts  test unitari su deformazione, frattura, tempo
 - I contatti vengono letti da `EventQueue` di Rapier e i punti d'impatto dai manifold; il punto viene congelato nello spazio locale dell'auto al momento dell'urto, così il danno resta coerente anche se il telaio si muove prima della fine della raffica.
 - I detriti hanno un tetto massimo (88 schegge di vetro, 132 corpi totali) e scadenze automatiche per evitare accumuli di memoria.
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
-- Il gioco è pensato per desktop con tastiera; non c'è supporto touch.
+- Il gioco supporta tastiera su desktop e comandi touch multi-dito su smartphone Android in orizzontale. L'interfaccia touch usa Pointer Events, `env(safe-area-inset-*)` e viewport dinamica, con HUD compatta e pulsanti separati per non coprire la guida.
 
 ## API di collaudo
 
@@ -101,6 +106,7 @@ __otto.state()                               // stato completo (velocità, giri,
 __otto.crash(110, 1, 25, -2.2, 0.968)        // lancia l'auto verso il muretto destro
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
+__otto.setTouchControls(true)                // forza/disattiva l'interfaccia touch
 ```
 
 `__otto.crash(kmh, lato, angolo, posizioneLaterale, uPartenza)` è utile per provare rapidamente la regia e i detriti senza percorrere mezzo giro.

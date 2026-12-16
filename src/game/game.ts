@@ -19,6 +19,7 @@ import { Effects } from "./effects";
 import { GameAudio } from "./audio";
 import { CameraDirector, type CameraContext, type ShotInfo } from "./camera";
 import { InputController } from "./input";
+import { prefersTouchControls, TouchControls } from "./touch";
 import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
 import { clamp, clamp01, formatTime } from "./math";
 
@@ -174,6 +175,8 @@ export class Game {
   private audio = new GameAudio();
   private director!: CameraDirector;
   private input = new InputController();
+  private touch!: TouchControls;
+  private touchMode = false;
   private ui!: GameUI;
   private spawnFrame!: TrackFrame;
 
@@ -258,6 +261,14 @@ export class Game {
     this.ui.setAudioMuted(this.audioMuted);
     this.audio.setMuted(this.audioMuted);
     this.ui.setLoadingSub("CALIBRAZIONE DELLA REGIA…");
+
+    this.touch = new TouchControls({
+      onDrive: (state) => this.input.setTouchState(state),
+      onCamera: () => this.cycleCamera(),
+      onRecover: () => this.recoverCar(false),
+      onPause: () => this.pauseGame(),
+    });
+    this.applyTouchMode(prefersTouchControls());
 
     this.input.attach();
     window.addEventListener("keydown", this.onKeyDown);
@@ -352,8 +363,23 @@ export class Game {
     }
   }
 
+  private applyTouchMode(enabled: boolean): void {
+    this.touchMode = enabled;
+    this.ui.setTouchMode(enabled);
+    this.touch.setEnabled(enabled);
+    if (!enabled) {
+      this.input.clearTouchState();
+    } else if (this.state === "playing" && window.innerWidth < window.innerHeight) {
+      this.pauseGame();
+    }
+  }
+
   private onResize = (): void => {
     this.resize();
+    // In verticale il gioco è coperto dall'invito a ruotare: meglio non lasciarlo correre.
+    if (this.touchMode && window.innerWidth < window.innerHeight && this.state === "playing") {
+      this.pauseGame();
+    }
   };
 
   private onVisibility = (): void => {
@@ -386,14 +412,24 @@ export class Game {
     }
     if (this.state !== "playing") return;
     if (e.code === "KeyC") {
-      const name = this.director.cycleCameraMode();
-      this.ui.showToast(`TELECAMERA · ${name}`, 1300);
+      this.cycleCamera();
     } else if (e.code === "KeyR") {
       this.recoverCar(false);
     } else if (e.code === "KeyM") {
       this.toggleAudio();
     }
   };
+
+  private cycleCamera(): void {
+    if (this.state !== "playing") return;
+    const name = this.director.cycleCameraMode();
+    this.ui.showToast(`TELECAMERA · ${name}`, 1300);
+  }
+
+  private releaseDriveInput(): void {
+    this.touch.releaseAll();
+    this.input.releaseAll();
+  }
 
   private cameraContext(mode: "menu" | "drive"): CameraContext {
     const pos = this.car.position(new THREE.Vector3());
@@ -420,7 +456,10 @@ export class Game {
     this.state = "playing";
     this.ui.hideMenu();
     this.resetSession();
-    this.ui.showToast("PREMI W PER ACCELERARE · C CAMBIA TELECAMERA", 2600);
+    this.ui.showToast(
+      this.touchMode ? "GAS A DESTRA · STERZO A SINISTRA" : "PREMI W PER ACCELERARE · C CAMBIA TELECAMERA",
+      2600,
+    );
   }
 
   private resetSession(): void {
@@ -446,7 +485,7 @@ export class Game {
     this.cinemaUiActive = false;
     this.ui.setCinema(false);
     this.input.resetAxes();
-    this.input.releaseAll();
+    this.releaseDriveInput();
     this.director.resetForSession();
     this.director.snapToChase(this.cameraContext("drive"));
     this.ui.updateHud(this.buildHudData(), true);
@@ -455,7 +494,7 @@ export class Game {
   private pauseGame(): void {
     if (this.state !== "playing") return;
     this.state = "paused";
-    this.input.releaseAll();
+    this.releaseDriveInput();
     this.audio.suspend();
     this.ui.showPause({
       best: this.progress.bestLap,
@@ -502,7 +541,7 @@ export class Game {
     this.contactBursts.clear();
     this.accumulator = 0;
     this.input.resetAxes();
-    this.input.releaseAll();
+    this.releaseDriveInput();
     this.pendingCameraSnap = true;
     this.ui.showToast(auto ? "AUTO RIBALTATA · RECUPERO IN PISTA" : "AUTO RECUPERATA IN PISTA", 1600);
   }
@@ -1011,6 +1050,7 @@ export class Game {
       },
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
+      setTouchControls: (enabled: boolean) => this.applyTouchMode(enabled),
       game: this,
     };
     (window as unknown as { __otto?: typeof api }).__otto = api;
@@ -1021,6 +1061,7 @@ export class Game {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("resize", this.onResize);
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.touch.dispose();
     this.input.detach();
     this.composer?.dispose();
     this.renderer.dispose();

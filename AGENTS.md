@@ -5,7 +5,7 @@ Leggilo prima di modificare codice, asset o configurazione.
 
 ## Panoramica
 
-Gioco di guida 3D da browser, solo desktop e tastiera:
+Gioco di guida 3D da browser, per desktop con tastiera e smartphone Android in orizzontale con comandi touch multi-dito:
 
 - **Rendering:** Three.js `0.187`
 - **Fisica:** Rapier3D (`@dimforge/rapier3d-compat`, WASM inline) a 120 Hz
@@ -52,11 +52,13 @@ src/game/
   audio.ts                  sintesi Web Audio
   camera.ts                 inseguimento, menu, regia slow-motion
   slowmo.ts                 curva temporale del rallentatore (testata)
-  input.ts                  tastiera con assi smorzati
+  input.ts                  tastiera e stato touch con assi smorzati
+  touch.ts                  comandi touch multi-dito e rilevamento dispositivo
   ui.ts                     aggiornamento DOM/HUD e pulsanti
   textures.ts               texture procedurali canvas
   math.ts                   helper numerici e formattazione
-tests/deformation.test.ts   test unitari
+tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
+tests/input.test.ts         test unitari su input touch e smorzamento assi
 docs/screenshots/           screenshot usati nel README (versionati)
 public/                     font locali, fonts.css, favicon
 ```
@@ -146,12 +148,29 @@ public/                     font locali, fonts.css, favicon
 - Le ruote sono figlie di `carGroup`; gli indicatori di direzione/sterzo sono
   aggiornati in `car.updateWheelVisuals()`.
 - Il menu, l'HUD e la pausa sono in `index.html` + `styles.css` + `ui.ts`. Le
-  classi `.is-hidden`, `.cinema-active`, `.is-active` sono usate da `ui.ts`:
-  non rinominarle senza aggiornare entrambi i lati.
+  classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
+  `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
+  alternativi desktop/touch usano `.desktop-only` e `.touch-only`.
 - Tutto il testo mostrato al giocatore è in italiano. Titoli e caption usano
   Barlow Condensed; testi e numeri secondari usano Inter (font locali in `public/fonts`).
-- Il gioco è pensato per desktop con tastiera. Non introdurre dipendenze mobile
-  senza richiesta.
+- Il gioco è pensato per desktop con tastiera e smartphone Android in orizzontale.
+  Non introdurre dipendenze mobile senza richiesta.
+
+### Input e touch
+
+- `InputController` fonde tastiera e stato touch (`setTouchState` /
+  `clearTouchState`). Nel loop si campiona sempre `input.sample()`, senza leggere
+  direttamente il DOM.
+- `TouchControls` traccia i pointer per `pointerId`: ogni pulsante di guida deve
+  restare premuto insieme agli altri (multi-touch) e rilasciare su `pointerup`,
+  `pointercancel`, `lostpointercapture`, blur e `visibilitychange`.
+- I comandi touch compaiono con `.app.is-touch`; il rilevamento è in
+  `prefersTouchControls()` (`?touch=1` / `?touch=0` forzano la scelta nel collaudo).
+- In verticale su touch `#rotate-hint` copre il gioco e `Game.onResize` mette in
+  pausa la sessione: non lasciare correre la fisica sotto l'overlay.
+- Usare `env(safe-area-inset-*)` per comandi e overlay; non bloccare lo scroll di
+  menu e pausa. In orizzontale l'HUD touch resta compatta e il tachimetro va al
+  centro in basso, tra sterzo e pedali.
 
 ### Audio
 
@@ -170,8 +189,9 @@ yarn test
 ```
 
 I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
-`pickShardsByProximity`), helper di tempo e curva slow-motion. Aggiungete test
-per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
+`pickShardsByProximity`), helper di tempo, curva slow-motion e input touch
+(`tests/input.test.ts`). Aggiungete test per ogni nuova funzione pura; evitare
+test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
 
@@ -183,7 +203,12 @@ __otto.crash(110, 1, 25, -2.2, 0.968)           // auto lanciata verso il murett
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setQuality("high"); __otto.setQuality("low")
+__otto.setTouchControls(true)                   // forza/disattiva l'interfaccia touch
 ```
+
+Per collaudare da desktop i comandi touch: aprire `/?touch=1` (o chiamare
+`__otto.setTouchControls(true)`), verificare multi-touch, pausa, recupero,
+camera e rotazione in verticale (overlay + pausa automatica).
 
 `crash(kmh, lato, angolo, posizioneLaterale, uPartenza)` è pensato per provare
 regia, detriti e deformazioni senza percorrere mezzo giro. Per testare la fisica
@@ -200,6 +225,8 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 4. Urto frontale ad alta velocità: cofano/paraurti si deformano e si staccano,
    parabrezza in schegge, detriti fisici coerenti, rallentatore con inizio e fine corretti.
 5. Pausa, ripresa, riavvio sessione, recupero auto (`R`), cambio qualità e muting audio.
+6. Su touch: gas e sterzo insieme, freno a mano, pausa/ripresa, rotazione in
+   verticale con pausa automatica e nessun comando sotto l'overlay.
 
 ## Convenzioni di stile
 

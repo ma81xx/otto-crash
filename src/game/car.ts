@@ -226,9 +226,11 @@ export class Car {
     const engineHealth = clamp01(1 - this.engineDamage);
     const engineFactor = lerp(0.52, 1, engineHealth);
 
-    // Sterzo progressivo, meno sensibile all'aumentare della velocità
+    // Sterzo progressivo, meno sensibile all'aumentare della velocità.
+    // L'auto guarda verso +Z: in Rapier un angolo positivo gira a sinistra, quindi
+    // invertiamo il segno per far corrispondere input.steer > 0 alla destra.
     const maxSteer = lerp(0.54, 0.078, smoothstep(0, 46, Math.abs(forwardSpeed)));
-    const steerTarget = clamp(input.steer, -1, 1) * maxSteer;
+    const steerTarget = -clamp(input.steer, -1, 1) * maxSteer;
     const steerRate = Math.abs(input.steer) < 0.02 ? 8.5 : 6.2;
     this.steerActual = damp(this.steerActual, steerTarget, steerRate, dt);
 
@@ -419,7 +421,7 @@ export class Car {
       gear,
       throttle: clamp01(input.throttle),
       brake: clamp01(input.brake),
-      steer: this.steerActual / 0.54,
+      steer: -this.steerActual / 0.54,
       handbrake: input.handbrake,
       slip: clamp01(slip),
       skid: skid,

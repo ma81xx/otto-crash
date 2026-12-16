@@ -9,9 +9,26 @@ const PREVENT = new Set([
   "Space",
 ]);
 
-/** Tastiera con assi morbidi: throttle, freno e sterzo non sono mai a scatti. */
+export interface TouchDriveState {
+  throttle: boolean;
+  brake: boolean;
+  left: boolean;
+  right: boolean;
+  handbrake: boolean;
+}
+
+export const EMPTY_TOUCH_STATE: Readonly<TouchDriveState> = Object.freeze({
+  throttle: false,
+  brake: false,
+  left: false,
+  right: false,
+  handbrake: false,
+});
+
+/** Tastiera e comandi touch con assi morbidi: throttle, freno e sterzo non sono mai a scatti. */
 export class InputController {
   private keys = new Set<string>();
+  private touch: TouchDriveState = { ...EMPTY_TOUCH_STATE };
   private throttle = 0;
   private brake = 0;
   private steer = 0;
@@ -29,6 +46,7 @@ export class InputController {
 
   private onBlur = (): void => {
     this.keys.clear();
+    this.clearTouchState();
   };
 
   attach(): void {
@@ -50,6 +68,16 @@ export class InputController {
 
   releaseAll(): void {
     this.keys.clear();
+    this.clearTouchState();
+  }
+
+  /** Aggiorna lo stato dei pulsanti touch; i campi omessi mantengono il valore attuale. */
+  setTouchState(state: Partial<TouchDriveState>): void {
+    this.touch = { ...this.touch, ...state };
+  }
+
+  clearTouchState(): void {
+    this.touch = { ...EMPTY_TOUCH_STATE };
   }
 
   /** Azzera gli assi (usato quando si riprende da una pausa). */
@@ -69,11 +97,11 @@ export class InputController {
   }
 
   sample(dt: number): CarInput {
-    const up = this.down("KeyW") || this.down("ArrowUp");
-    const down = this.down("KeyS") || this.down("ArrowDown");
-    const left = this.down("KeyA") || this.down("ArrowLeft");
-    const right = this.down("KeyD") || this.down("ArrowRight");
-    const handbrake = this.down("Space");
+    const up = this.down("KeyW") || this.down("ArrowUp") || this.touch.throttle;
+    const down = this.down("KeyS") || this.down("ArrowDown") || this.touch.brake;
+    const left = this.down("KeyA") || this.down("ArrowLeft") || this.touch.left;
+    const right = this.down("KeyD") || this.down("ArrowRight") || this.touch.right;
+    const handbrake = this.down("Space") || this.touch.handbrake;
 
     const throttleTarget = up && !down ? 1 : 0;
     const brakeTarget = down && !up ? 1 : 0;

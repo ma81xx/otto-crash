@@ -2,8 +2,12 @@
 <html lang="it">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
     <meta name="theme-color" content="#0b0d14" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta
       name="description"
       content="OTTO — guida una supercar su un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
@@ -95,6 +99,61 @@
         </section>
 
         <div id="toast" class="toast" role="status"></div>
+
+        <!-- ───────────── Comandi touch ───────────── -->
+        <div id="touch-controls" class="touch-controls" role="group" aria-label="Comandi di guida touch">
+          <div class="touch-actions">
+            <button type="button" class="touch-cmd" data-touch-command="camera" aria-label="Cambia telecamera">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="6.5" width="12.5" height="11" rx="2" />
+                <path d="M15.5 10.2 21 7.3v9.4l-5.5-2.9" />
+              </svg>
+              <span>CAMERA</span>
+            </button>
+            <button type="button" class="touch-cmd" data-touch-command="recover" aria-label="Recupera l'auto in pista">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.4 6.2" />
+                <path d="M20 5v6h-6" />
+              </svg>
+              <span>RECUPERA</span>
+            </button>
+            <button type="button" class="touch-cmd" data-touch-command="pause" aria-label="Metti in pausa">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 6v12M15 6v12" />
+              </svg>
+              <span>PAUSA</span>
+            </button>
+          </div>
+
+          <div class="touch-cluster touch-steer">
+            <button type="button" class="touch-btn touch-steer-btn" data-touch-action="left" aria-label="Sterza a sinistra">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+              <span class="touch-label">SINISTRA</span>
+            </button>
+            <button type="button" class="touch-btn touch-steer-btn" data-touch-action="right" aria-label="Sterza a destra">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+              <span class="touch-label">DESTRA</span>
+            </button>
+          </div>
+
+          <div class="touch-cluster touch-pedals">
+            <button type="button" class="touch-btn touch-handbrake" data-touch-action="handbrake" aria-label="Freno a mano">
+              <span class="touch-key" aria-hidden="true">P</span>
+              <span class="touch-label">FRENO A MANO</span>
+            </button>
+            <div class="touch-pedal-row">
+              <button type="button" class="touch-btn touch-brake" data-touch-action="brake" aria-label="Frena o vai in retromarcia">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l5 5 5-5M7 12.5l5 5 5-5" /></svg>
+                <span class="touch-label">FRENO</span>
+                <span class="touch-sub">RETRO</span>
+              </button>
+              <button type="button" class="touch-btn touch-throttle" data-touch-action="throttle" aria-label="Accelera">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12.5l5-5 5 5M7 19l5-5 5 5" /></svg>
+                <span class="touch-label">GAS</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- ───────────── Didascalia cinematografica ───────────── -->
@@ -135,7 +194,8 @@
           <div class="menu-actions">
             <button id="start-btn" type="button" class="btn btn-primary">
               <span class="btn-label">ACCENDI IL MOTORE</span>
-              <span class="btn-meta">Premi Invio</span>
+              <span class="btn-meta desktop-only">Premi Invio</span>
+              <span class="btn-meta touch-only">Tocca per partire</span>
             </button>
             <div class="menu-options">
               <div class="segmented" role="group" aria-label="Qualità grafica">
@@ -151,14 +211,21 @@
         </div>
 
         <div class="menu-footer">
-          <div class="footer-controls">
+          <div class="footer-controls desktop-only">
             <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> guida</span>
             <span><kbd>Spazio</kbd> freno a mano</span>
             <span><kbd>C</kbd> telecamera</span>
             <span><kbd>R</kbd> recupera</span>
             <span><kbd>P</kbd> pausa</span>
           </div>
-          <span class="footer-note">DESKTOP · THREE.JS + RAPIER · v1.0</span>
+          <div class="footer-controls touch-only">
+            <span><kbd>◀</kbd><kbd>▶</kbd> sterza</span>
+            <span><kbd>GAS</kbd> accelera</span>
+            <span><kbd>FRENO</kbd> frena / retro</span>
+            <span><kbd>F.MANO</kbd> derapa</span>
+          </div>
+          <span class="footer-note desktop-only">DESKTOP · THREE.JS + RAPIER · v1.0</span>
+          <span class="footer-note touch-only">TOUCH · THREE.JS + RAPIER · v1.0</span>
         </div>
       </div>
 
@@ -173,7 +240,11 @@
             <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
           </div>
           <div class="pause-actions">
-            <button id="resume-btn" type="button" class="btn btn-primary"><span class="btn-label">RIPRENDI</span><span class="btn-meta">P / Esc</span></button>
+            <button id="resume-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">RIPRENDI</span>
+              <span class="btn-meta desktop-only">P / Esc</span>
+              <span class="btn-meta touch-only">Tocca per riprendere</span>
+            </button>
             <button id="restart-btn" type="button" class="btn btn-ghost">RIPARA E RICOMINCIA</button>
           </div>
           <div class="pause-options">
@@ -187,6 +258,14 @@
             </button>
           </div>
         </div>
+      </div>
+
+      <!-- ───────────── Rotazione schermo ───────────── -->
+      <div id="rotate-hint" class="rotate-hint" role="status" aria-live="polite">
+        <div class="rotate-phone" aria-hidden="true"><i></i></div>
+        <span class="eyebrow">SCHERMO VERTICALE</span>
+        <h2>RUOTA IL TELEFONO</h2>
+        <p>OTTO si guida in orizzontale. Ruota lo smartphone per attivare i comandi touch.</p>
       </div>
 
       <!-- ───────────── Caricamento ───────────── -->
