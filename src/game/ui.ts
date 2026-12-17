@@ -1,4 +1,3 @@
-import type { PipState } from "./car";
 import type { FullscreenState } from "./fullscreen";
 import { clamp01, formatTime, padScore } from "./math";
 
@@ -25,8 +24,6 @@ export interface HudData {
   gear: string;
   score: number;
   integrity: number;
-  pips: Record<"front" | "left" | "right" | "rear", PipState>;
-  sector: number;
 }
 
 export interface CinemaCaption {
@@ -58,8 +55,6 @@ export class GameUI {
   private crashScore = byId<HTMLSpanElement>("crash-score");
   private integrityFill = byId<HTMLElement>("integrity-fill");
   private integrityValue = byId<HTMLSpanElement>("integrity-value");
-  private sectorValue = byId<HTMLElement>("sector-value");
-  private pips = Array.from(document.querySelectorAll<HTMLElement>("#damage-pips i"));
   private slowmoBadge = byId<HTMLDivElement>("slowmo-badge");
   private slowmoShot = byId<HTMLElement>("slowmo-shot");
   private crashKicker = byId<HTMLSpanElement>("crash-kicker");
@@ -222,7 +217,6 @@ export class GameUI {
     const rpm = String(Math.round(data.rpm / 10) * 10);
     const score = padScore(data.score);
     const lap = String(data.lapCount).padStart(2, "0");
-    const sector = `SETTORE ${data.sector}`;
     const integrityPct = Math.round(clamp01(data.integrity) * 100);
 
     if (force || this.lastHud.lapTimeText !== lapText) {
@@ -261,19 +255,6 @@ export class GameUI {
       this.integrityValue.textContent = `${integrityPct}%`;
       this.integrityFill.style.transform = `scaleX(${clamp01(data.integrity)})`;
       this.lastHud.integrity = integrityPct;
-    }
-    if (force || this.lastHud.sector !== sector) {
-      this.sectorValue.textContent = sector;
-      this.lastHud.sector = sector;
-    }
-    for (const pip of this.pips) {
-      const part = pip.dataset.part as keyof typeof data.pips;
-      const state = data.pips[part];
-      if (force || this.lastHud[`pip-${part}`] !== state) {
-        pip.classList.remove("warn", "bad", "lost");
-        if (state !== "ok") pip.classList.add(state);
-        this.lastHud[`pip-${part}`] = state;
-      }
     }
   }
 }

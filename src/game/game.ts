@@ -1163,7 +1163,6 @@ export class Game {
 
   private buildHudData(): HudData {
     const t = this.car.telemetry;
-    const pips = this.car.getDamagePips();
     return {
       lapTime: this.progress.lapTime,
       lapRunning: this.progress.lapRunning,
@@ -1174,8 +1173,6 @@ export class Game {
       gear: t.gear,
       score: this.score,
       integrity: this.car.getIntegrity(),
-      pips,
-      sector: this.progress.sector,
     };
   }
 

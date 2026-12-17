@@ -272,57 +272,62 @@ kbd {
   background: linear-gradient(180deg, transparent, var(--accent) 30%, var(--accent) 70%, transparent);
 }
 
-/* Timing */
+/* Timing compatto */
 
 .timing-card {
   position: absolute;
-  top: 26px;
-  left: 28px;
-  width: 272px;
-  padding: 14px 18px 13px 20px;
+  top: 24px;
+  left: 26px;
+  min-width: 176px;
+  padding: 7px 11px 7px 14px;
 }
 
 .timing-main {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-bottom: 9px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--line);
+}
+
+.timing-main .label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.timing-main .label b {
+  font-family: var(--display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--paper);
 }
 
 .time-big {
   font-family: var(--display);
-  font-size: 48px;
+  font-size: 25px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  line-height: 0.95;
+  line-height: 0.9;
   color: var(--paper);
 }
 
 .timing-sub {
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 14px;
-  margin-top: 9px;
-}
-
-.timing-sub > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: 12px;
+  margin-top: 4px;
 }
 
 .timing-sub .mono {
   font-family: var(--display);
-  font-size: 21px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.03em;
-  line-height: 1.05;
-  color: var(--paper);
-}
-
-.timing-sub > div:first-child .mono {
+  line-height: 1;
   color: var(--accent-gold);
 }
 
@@ -392,67 +397,75 @@ kbd {
   }
 }
 
-/* Score & integrity */
+/* Danni e integrità compatti */
 
 .hud-top-right {
   position: absolute;
-  top: 26px;
-  right: 28px;
+  top: 24px;
+  right: 26px;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
 }
 
-.score-card {
-  width: 244px;
-  padding: 13px 18px 12px 20px;
+.status-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 224px;
+  padding: 8px 12px 8px 15px;
 }
 
-.score-card::before {
+.status-card::before {
   background: linear-gradient(180deg, transparent, var(--accent-gold) 30%, var(--accent-gold) 70%, transparent);
 }
 
-.score-value {
+.status-score {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-top: 4px;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
 }
 
-.score-value .mono {
+.status-score-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.status-score-value b {
   font-family: var(--display);
-  font-size: 42px;
+  font-size: 25px;
   font-weight: 800;
-  line-height: 0.92;
+  line-height: 0.9;
   letter-spacing: 0.03em;
   color: var(--paper);
 }
 
-.score-value small {
+.status-score-value small {
   font-family: var(--body);
-  font-size: 10px;
+  font-size: 7px;
   font-weight: 700;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
   color: var(--accent-gold);
 }
 
-.integrity-card {
-  width: 244px;
-  padding: 12px 18px 14px 20px;
+.status-integrity {
+  flex: 1;
+  min-width: 0;
+  padding-left: 11px;
+  border-left: 1px solid var(--line);
 }
 
-.integrity-head {
+.status-integrity-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 8px;
+  margin-bottom: 5px;
 }
 
-.integrity-head .mono {
+.status-integrity-head .mono {
   font-family: var(--display);
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1;
   color: var(--paper);
@@ -460,7 +473,7 @@ kbd {
 
 .integrity-bar {
   position: relative;
-  height: 5px;
+  height: 3px;
   overflow: hidden;
   border-radius: 1px;
   background: rgba(246, 240, 228, 0.13);
@@ -474,69 +487,31 @@ kbd {
   transition: transform 0.45s var(--ease-out);
 }
 
-/* Drive HUD: velocità digitale + contagiri */
+/* Indicatore unico: contagiri con velocità digitale e marcia */
 
 .drive-hud {
   position: absolute;
-  left: 22px;
-  bottom: 18px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
+  left: 24px;
+  bottom: 20px;
   pointer-events: none;
   transition: opacity 0.3s ease;
-}
-
-.digital-speed {
-  width: 186px;
-  padding: 10px 14px 11px 17px;
-}
-
-.digital-speed::before {
-  background: linear-gradient(180deg, transparent, var(--accent-gold) 30%, var(--accent-gold) 70%, transparent);
-}
-
-.speed-readout {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  margin-top: 3px;
-}
-
-.speed-number {
-  font-family: var(--display);
-  font-size: 54px;
-  font-weight: 800;
-  line-height: 0.86;
-  letter-spacing: 0.015em;
-  color: var(--paper);
-  text-shadow: 0 3px 20px rgba(0, 0, 0, 0.45);
-}
-
-.speed-unit {
-  font-family: var(--body);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.24em;
-  color: var(--paper-dim);
 }
 
 .tach {
   position: relative;
   display: grid;
   place-items: center;
-  width: 186px;
-  height: 186px;
+  width: 184px;
+  height: 184px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 47%, rgba(12, 15, 23, 0.82) 0%, rgba(12, 15, 23, 0.5) 52%, rgba(12, 15, 23, 0) 71%);
+  background: radial-gradient(circle at 50% 47%, rgba(12, 15, 23, 0.86) 0%, rgba(12, 15, 23, 0.54) 55%, rgba(12, 15, 23, 0) 72%);
 }
 
 .tach svg {
   position: absolute;
-  inset: 8px;
-  width: calc(100% - 16px);
-  height: calc(100% - 16px);
+  inset: 7px;
+  width: calc(100% - 14px);
+  height: calc(100% - 14px);
   overflow: visible;
   transform: rotate(0.001deg);
 }
@@ -580,12 +555,13 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding-top: 4px;
+  padding-top: 6px;
+  line-height: 1;
 }
 
-.rpm-number {
+.speed-number {
   font-family: var(--display);
-  font-size: 48px;
+  font-size: 50px;
   font-weight: 800;
   line-height: 0.82;
   letter-spacing: 0.015em;
@@ -593,135 +569,60 @@ kbd {
   text-shadow: 0 3px 20px rgba(0, 0, 0, 0.45);
 }
 
+.speed-unit {
+  font-family: var(--body);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--paper-dim);
+}
+
 .tach-center .speed-unit {
   margin-top: 2px;
-  font-size: 8px;
-  letter-spacing: 0.2em;
+  font-size: 7.5px;
+  letter-spacing: 0.22em;
 }
 
 .gear-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  padding: 4px 10px 4px 9px;
-  border: 1px solid rgba(246, 240, 228, 0.15);
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 8px 2px 7px;
+  border: 1px solid rgba(246, 240, 228, 0.16);
   border-radius: 2px;
-  background: rgba(246, 240, 228, 0.07);
+  background: rgba(246, 240, 228, 0.08);
   font-family: var(--body);
-  font-size: 8px;
+  font-size: 7px;
   font-weight: 600;
-  letter-spacing: 0.17em;
+  letter-spacing: 0.15em;
   color: var(--paper-dim);
 }
 
 .gear-chip b {
   font-family: var(--display);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: 0;
   line-height: 0.9;
   color: var(--accent-gold);
 }
 
-/* Telemetry */
-
-.telemetry-card {
-  position: absolute;
-  right: 28px;
-  bottom: 26px;
-  width: 286px;
-  padding: 13px 16px 12px 18px;
-}
-
-.telemetry-head,
-.telemetry-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.telemetry-head {
-  padding-bottom: 9px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid var(--line);
-}
-
-.track-name {
-  font-family: var(--display);
-  font-size: 15px;
+.rpm-readout {
+  margin-top: 4px;
+  font-family: var(--body);
+  font-size: 6.5px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--paper);
-  white-space: nowrap;
-}
-
-.track-name b {
-  color: var(--accent-gold);
-  font-weight: 700;
-}
-
-.damage-pips {
-  display: flex;
-  gap: 4px;
-}
-
-.damage-pips i {
-  width: 22px;
-  height: 7px;
-  border-radius: 1px;
-  background: var(--good);
-  box-shadow: 0 0 10px rgba(86, 217, 142, 0.25);
-  transition:
-    background 0.3s ease,
-    box-shadow 0.3s ease,
-    transform 0.3s ease;
-  transform-origin: center;
-}
-
-.damage-pips i.warn {
-  background: var(--warn);
-  box-shadow: 0 0 10px rgba(255, 177, 59, 0.3);
-}
-
-.damage-pips i.bad {
-  background: var(--bad);
-  box-shadow: 0 0 10px rgba(255, 77, 61, 0.4);
-}
-
-.damage-pips i.lost {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px rgba(246, 240, 228, 0.25);
-}
-
-.key-hints {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 11px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.key-hints span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.12em;
   color: var(--paper-dim);
-  white-space: nowrap;
 }
 
-.key-hints kbd {
-  height: 17px;
-  min-width: 17px;
-  padding: 0 4px;
-  font-size: 8px;
-  border-radius: 3px;
-  background: rgba(246, 240, 228, 0.07);
+.rpm-readout b {
+  font-family: var(--display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--paper-dim);
 }
 
 /* Toast */
@@ -760,10 +661,6 @@ kbd {
 
 .app.cinema-active .hud-panel,
 .app.cinema-active .drive-hud {
-  opacity: 0;
-}
-
-.app.cinema-active .key-hints {
   opacity: 0;
 }
 
@@ -1405,42 +1302,17 @@ kbd {
     font-size: 15px;
   }
 
-  .time-big {
-    font-size: 41px;
-  }
-
-  .drive-hud {
-    gap: 8px;
-  }
-
   .tach {
-    width: 170px;
-    height: 170px;
-  }
-
-  .digital-speed {
-    width: 170px;
-    padding: 8px 12px 9px 15px;
+    width: 166px;
+    height: 166px;
   }
 
   .speed-number {
-    font-size: 48px;
-  }
-
-  .rpm-number {
-    font-size: 44px;
+    font-size: 46px;
   }
 }
 
 @media (max-width: 1080px) {
-  .key-hints {
-    display: none;
-  }
-
-  .telemetry-card {
-    width: 236px;
-  }
-
   .menu-content {
     width: min(620px, 66vw);
   }
@@ -1468,12 +1340,12 @@ kbd {
   .timing-card {
     left: 12px;
     top: 12px;
-    width: 218px;
-    padding: 10px 12px 10px 15px;
+    min-width: 160px;
+    padding: 6px 9px 6px 12px;
   }
 
   .time-big {
-    font-size: 36px;
+    font-size: 22px;
   }
 
   .hud-top-right {
@@ -1481,46 +1353,36 @@ kbd {
     top: 12px;
   }
 
-  .score-card,
-  .integrity-card {
-    width: 168px;
-    padding: 10px 12px 10px 14px;
+  .status-card {
+    width: 192px;
+    gap: 9px;
+    padding: 6px 9px 6px 12px;
   }
 
-  .score-value .mono {
-    font-size: 30px;
+  .status-score-value b {
+    font-size: 21px;
   }
 
-  .telemetry-card {
-    display: none;
+  .status-integrity {
+    padding-left: 8px;
   }
 
   .drive-hud {
     left: 12px;
     bottom: 12px;
-    gap: 8px;
   }
 
   .tach {
-    width: 160px;
-    height: 160px;
-  }
-
-  .digital-speed {
-    width: 160px;
-    padding: 8px 12px 9px 15px;
+    width: 156px;
+    height: 156px;
   }
 
   .speed-number {
-    font-size: 46px;
-  }
-
-  .rpm-number {
-    font-size: 40px;
+    font-size: 42px;
   }
 
   .hud-top-center {
-    top: 110px;
+    top: 12px;
   }
 
   .footer-controls {
@@ -1557,16 +1419,16 @@ kbd {
   --edge-y: clamp(14px, 3dvh, 24px);
   --gap: clamp(7px, 1.6vh, 12px);
   --gap: clamp(7px, 1.6dvh, 12px);
-  --steer-w: clamp(68px, 19.5vh, 88px);
-  --steer-w: clamp(68px, 19.5dvh, 88px);
+  --steer-w: clamp(82px, 23vh, 106px);
+  --steer-w: clamp(82px, 23dvh, 106px);
   --steer-h: clamp(62px, 20vh, 86px);
   --steer-h: clamp(62px, 20dvh, 86px);
-  --brake-w: clamp(60px, 17.5vh, 76px);
-  --brake-w: clamp(60px, 17.5dvh, 76px);
+  --brake-w: clamp(72px, 20vh, 90px);
+  --brake-w: clamp(72px, 20dvh, 90px);
   --brake-h: clamp(58px, 18vh, 76px);
   --brake-h: clamp(58px, 18dvh, 76px);
-  --gas-w: clamp(68px, 19.5vh, 88px);
-  --gas-w: clamp(68px, 19.5dvh, 88px);
+  --gas-w: clamp(84px, 23.5vh, 108px);
+  --gas-w: clamp(84px, 23.5dvh, 108px);
   --gas-h: clamp(82px, 26vh, 112px);
   --gas-h: clamp(82px, 26dvh, 112px);
   --hand-h: clamp(28px, 8vh, 36px);
@@ -1792,82 +1654,94 @@ kbd {
 .app.is-touch .timing-card {
   top: calc(8px + env(safe-area-inset-top, 0px));
   left: calc(12px + env(safe-area-inset-left, 0px));
-  width: clamp(172px, 23vw, 224px);
-  padding: 8px 12px 8px 15px;
+  min-width: 142px;
+  padding: 5px 8px 5px 11px;
 }
 
 .app.is-touch .timing-main {
-  gap: 2px;
-  padding-bottom: 6px;
+  gap: 8px;
+  padding-bottom: 3px;
+}
+
+.app.is-touch .timing-main .label {
+  gap: 4px;
+  font-size: 7px;
+  letter-spacing: 0.12em;
+}
+
+.app.is-touch .timing-main .label b {
+  font-size: 12px;
 }
 
 .app.is-touch .time-big {
-  font-size: clamp(30px, 6.4vh, 42px);
-  font-size: clamp(30px, 6.4dvh, 42px);
+  font-size: clamp(20px, 5.6vh, 26px);
+  font-size: clamp(20px, 5.6dvh, 26px);
 }
 
 .app.is-touch .timing-sub {
-  gap: 10px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.app.is-touch .timing-sub .label {
+  font-size: 6.5px;
+  letter-spacing: 0.12em;
 }
 
 .app.is-touch .timing-sub .mono {
-  font-size: clamp(16px, 3.3vh, 20px);
-  font-size: clamp(16px, 3.3dvh, 20px);
-}
-
-.app.is-touch .timing-card .label,
-.app.is-touch .hud-top-right .label {
-  font-size: 8px;
-  letter-spacing: 0.15em;
+  font-size: clamp(12px, 3.2vh, 15px);
+  font-size: clamp(12px, 3.2dvh, 15px);
 }
 
 .app.is-touch .hud-top-right {
   top: calc(8px + env(safe-area-inset-top, 0px));
   right: calc(12px + env(safe-area-inset-right, 0px));
+}
+
+.app.is-touch .status-card {
+  width: clamp(166px, 22vw, 196px);
+  gap: 8px;
+  padding: 6px 8px 6px 11px;
+}
+
+.app.is-touch .status-card .label {
+  font-size: 7px;
+  letter-spacing: 0.12em;
+}
+
+.app.is-touch .status-score {
+  gap: 1px;
+}
+
+.app.is-touch .status-score-value {
+  gap: 3px;
+}
+
+.app.is-touch .status-score-value b {
+  font-size: clamp(19px, 5.2vh, 24px);
+  font-size: clamp(19px, 5.2dvh, 24px);
+}
+
+.app.is-touch .status-score-value small {
+  font-size: 6px;
+}
+
+.app.is-touch .status-integrity {
+  padding-left: 8px;
+}
+
+.app.is-touch .status-integrity-head {
   gap: 5px;
+  margin-bottom: 3px;
 }
 
-.app.is-touch .score-card,
-.app.is-touch .integrity-card {
-  width: clamp(150px, 19vw, 180px);
-  padding: 7px 10px 7px 13px;
-}
-
-.app.is-touch .score-card {
-  padding-bottom: 8px;
-}
-
-.app.is-touch .score-value {
-  gap: 4px;
-  margin-top: 2px;
-}
-
-.app.is-touch .score-value .mono {
-  font-size: clamp(25px, 5.4vh, 34px);
-  font-size: clamp(25px, 5.4dvh, 34px);
-}
-
-.app.is-touch .score-value small {
-  font-size: 8px;
-}
-
-.app.is-touch .integrity-card {
-  padding-bottom: 8px;
-}
-
-.app.is-touch .integrity-head {
-  gap: 6px;
-  margin-bottom: 4px;
-}
-
-.app.is-touch .integrity-head .mono {
-  font-size: clamp(15px, 3.2vh, 19px);
-  font-size: clamp(15px, 3.2dvh, 19px);
+.app.is-touch .status-integrity-head .mono {
+  font-size: clamp(13px, 3.4vh, 16px);
+  font-size: clamp(13px, 3.4dvh, 16px);
 }
 
 .app.is-touch .integrity-bar {
-  height: 4px;
+  height: 3px;
 }
 
 .app.is-touch .hud-top-center {
@@ -1880,100 +1754,68 @@ kbd {
   font-size: clamp(14px, 3.4dvh, 18px);
 }
 
-.app.is-touch .telemetry-card {
-  display: none;
-}
-
+/* Indicatore unico in alto al centro: contagiri + velocità + marcia */
 .app.is-touch .drive-hud {
-  --tach-size: clamp(84px, 25vh, 104px);
-  --tach-size: clamp(84px, 25dvh, 104px);
+  --tach-size: clamp(90px, 26vh, 108px);
+  --tach-size: clamp(90px, 26dvh, 108px);
   top: calc(6px + env(safe-area-inset-top, 0px));
   left: 50%;
   bottom: auto;
-  flex-direction: row;
-  align-items: center;
-  gap: 4px;
   transform: translateX(-50%);
 }
 
-.app.is-touch .digital-speed {
-  order: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  width: clamp(72px, 21vh, 88px);
-  width: clamp(72px, 21dvh, 88px);
-  height: var(--tach-size);
-  padding: 5px 8px 5px 10px;
-  text-align: center;
-}
-
-.app.is-touch .digital-speed .label {
-  font-size: clamp(6.5px, 1.8vh, 8px);
-  font-size: clamp(6.5px, 1.8dvh, 8px);
-  letter-spacing: 0.13em;
-}
-
-.app.is-touch .speed-readout {
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  margin-top: 2px;
-}
-
-.app.is-touch .speed-number {
-  font-size: clamp(26px, 8.2vh, 38px);
-  font-size: clamp(26px, 8.2dvh, 38px);
-  line-height: 0.84;
-}
-
-.app.is-touch .digital-speed .speed-unit {
-  margin-top: 0;
-  font-size: clamp(6px, 1.7vh, 8px);
-  font-size: clamp(6px, 1.7dvh, 8px);
-  letter-spacing: 0.14em;
-}
-
 .app.is-touch .tach {
-  order: 1;
-  flex: none;
   width: var(--tach-size);
   height: var(--tach-size);
 }
 
 .app.is-touch .tach svg {
-  inset: 5px;
-  width: calc(100% - 10px);
-  height: calc(100% - 10px);
+  inset: 4px;
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
 }
 
 .app.is-touch .tach-center {
   padding-top: 1px;
 }
 
-.app.is-touch .rpm-number {
-  font-size: clamp(22px, 7vh, 32px);
-  font-size: clamp(22px, 7dvh, 32px);
+.app.is-touch .speed-number {
+  font-size: clamp(25px, 7.8vh, 35px);
+  font-size: clamp(25px, 7.8dvh, 35px);
+  line-height: 0.82;
 }
 
 .app.is-touch .tach-center .speed-unit {
   margin-top: 1px;
-  font-size: clamp(5.5px, 1.5vh, 7px);
-  font-size: clamp(5.5px, 1.5dvh, 7px);
-  letter-spacing: 0.12em;
+  font-size: clamp(5px, 1.5vh, 7px);
+  font-size: clamp(5px, 1.5dvh, 7px);
+  letter-spacing: 0.16em;
 }
 
 .app.is-touch .gear-chip {
   gap: 3px;
-  margin-top: 2px;
+  margin-top: clamp(2px, 0.8vh, 5px);
+  margin-top: clamp(2px, 0.8dvh, 5px);
   padding: 1px 5px;
-  font-size: 6px;
+  font-size: 5.5px;
   letter-spacing: 0.1em;
 }
 
 .app.is-touch .gear-chip b {
-  font-size: 11px;
+  font-size: clamp(10px, 2.8vh, 13px);
+  font-size: clamp(10px, 2.8dvh, 13px);
+}
+
+.app.is-touch .rpm-readout {
+  margin-top: 1px;
+  font-size: clamp(4.5px, 1.3vh, 6px);
+  font-size: clamp(4.5px, 1.3dvh, 6px);
+  letter-spacing: 0.08em;
+}
+
+.app.is-touch .rpm-readout b {
+  font-size: clamp(8px, 2.2vh, 10px);
+  font-size: clamp(8px, 2.2dvh, 10px);
 }
 
 .app.is-touch .toast {

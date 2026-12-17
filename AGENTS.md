@@ -219,10 +219,15 @@ docs/screenshots/           screenshot usati nel README (versionati)
   classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
   `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
   alternativi desktop/touch usano `.desktop-only` e `.touch-only`.
-- Il cluster `.drive-hud` contiene la velocità **solo digitale** (`#speed-value`) e
-  il contagiri circolare (`#rpm-value` / `#rpm-arc`, scala 800–8000 giri/min, zona
-  rossa oltre 6800). Non rimettere l'arco sulla velocità. Su touch il cluster sta
-  in alto al centro per non coprire l'auto; su desktop in basso a sinistra.
+- L'HUD è volutamente minimale: `.drive-hud` è un **unico indicatore** `.tach` con
+  arco contagiri (`#rpm-arc`, scala 800–8000 giri/min, rosso oltre 6800), velocità
+  digitale (`#speed-value`), marcia (`#gear-value`) e piccolo valore `#rpm-value`.
+  Non rimettere l'arco sulla velocità né separare la velocità in una card.
+  In alto restano solo `.timing-card` (giro compatto + miglior giro) e
+  `.status-card` (danni + integrità compatti). `.telemetry-card`, `.damage-pips`,
+  `.key-hints`, `.score-card`, `.integrity-card` e `.digital-speed` sono stati
+  rimossi: non reintrodurli senza richiesta. Su touch l'indicatore sta in alto al
+  centro; su desktop in basso a sinistra.
 - La qualità grafica predefinita è `low` (**Prestazioni**) con chiave
   `otto.quality.v2`; i pulsanti `.seg-btn[data-quality]` aggiornano `.is-active` e
   `aria-pressed`. `Alta` attiva ombre, composer/bloom e DPR maggiore.
@@ -251,9 +256,11 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - In verticale su touch `#rotate-hint` copre il gioco e `Game.onResize` mette in
   pausa la sessione: non lasciare correre la fisica sotto l'overlay.
 - Usare `env(safe-area-inset-*)` per comandi e overlay; non bloccare lo scroll di
-  menu e pausa. In orizzontale l'HUD touch resta compatta e il cluster di guida
-  (velocità digitale + contagiri) va in alto al centro, lontano dall'auto e dai
-  comandi; non rimetterlo al centro in basso.
+  menu e pausa. In orizzontale l'HUD touch resta compatta e l'indicatore unico
+  (contagiri + velocità + marcia) va in alto al centro, lontano dall'auto e dai
+  comandi; non rimetterlo al centro in basso. I pulsanti grandi touch usano le
+  variabili `--steer-w`, `--gas-w` e `--brake-w` (più larghi di `--steer-h`/`--gas-h`);
+  mantenere almeno 26 px dai bordi laterali per le gesture Android.
 
 ### PWA e fullscreen
 

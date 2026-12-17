@@ -35,14 +35,14 @@
 
       <!-- ───────────── HUD ───────────── -->
       <div id="hud" class="hud is-hidden">
-        <section class="hud-panel timing-card">
+        <section class="hud-panel timing-card" aria-label="Tempi sul giro">
           <div class="timing-main">
-            <span class="label">TEMPO GIRO</span>
+            <span class="label">GIRO <b id="lap-count" class="mono">01</b></span>
             <span id="lap-time" class="mono time-big">00:00.000</span>
           </div>
           <div class="timing-sub">
-            <div><span class="label">MIGLIORE</span><span id="best-time" class="mono">--:--.---</span></div>
-            <div><span class="label">GIRO</span><span id="lap-count" class="mono">01</span></div>
+            <span class="label">MIGLIORE</span>
+            <span id="best-time" class="mono">--:--.---</span>
           </div>
         </section>
 
@@ -55,61 +55,34 @@
         </div>
 
         <section class="hud-top-right">
-          <div class="hud-panel score-card">
-            <span class="label">DANNI DA INCIDENTE</span>
-            <div class="score-value"><span id="crash-score" class="mono">00000</span><small>PT</small></div>
-          </div>
-          <div class="hud-panel integrity-card">
-            <div class="integrity-head">
-              <span class="label">INTEGRITÀ AUTO</span>
-              <span id="integrity-value" class="mono">100%</span>
+          <div class="hud-panel status-card">
+            <div class="status-score">
+              <span class="label">DANNI</span>
+              <span class="status-score-value"><b id="crash-score" class="mono">00000</b><small>PT</small></span>
             </div>
-            <div class="integrity-bar"><i id="integrity-fill"></i></div>
+            <div class="status-integrity">
+              <div class="status-integrity-head">
+                <span class="label">INTEGRITÀ</span>
+                <span id="integrity-value" class="mono">100%</span>
+              </div>
+              <div class="integrity-bar"><i id="integrity-fill"></i></div>
+            </div>
           </div>
         </section>
 
-        <section class="drive-hud" aria-label="Velocità e giri motore">
-          <div class="digital-speed hud-panel">
-            <span class="label">VELOCITÀ</span>
-            <div class="speed-readout">
-              <span id="speed-value" class="mono speed-number">000</span>
-              <span class="speed-unit">KM/H</span>
-            </div>
-          </div>
-          <div class="tach" aria-label="Giri motore">
+        <section class="drive-hud" aria-label="Contagiri, velocità e marcia">
+          <div class="tach">
             <svg viewBox="0 0 180 180" aria-hidden="true">
               <path class="gauge-shadow" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
               <path class="gauge-track" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
               <path id="rpm-arc" class="gauge-fill" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
             </svg>
             <div class="tach-center">
-              <span id="rpm-value" class="mono rpm-number">900</span>
-              <span class="speed-unit">GIRI/MIN</span>
+              <span id="speed-value" class="mono speed-number">000</span>
+              <span class="speed-unit">KM/H</span>
               <span class="gear-chip">MARCIA <b id="gear-value" class="mono">N</b></span>
+              <span class="rpm-readout"><b id="rpm-value" class="mono">900</b> GIRI/MIN</span>
             </div>
-          </div>
-        </section>
-
-        <section class="hud-panel telemetry-card">
-          <div class="telemetry-head">
-            <span class="label">PISTA</span>
-            <span class="track-name">OTTO RING · <b id="sector-value">SETTORE 1</b></span>
-          </div>
-          <div class="telemetry-row">
-            <span class="label">ASSETTO</span>
-            <div class="damage-pips" id="damage-pips" aria-label="Stato pannelli">
-              <i data-part="front" title="Anteriore"></i>
-              <i data-part="left" title="Lato sinistro"></i>
-              <i data-part="right" title="Lato destro"></i>
-              <i data-part="rear" title="Posteriore"></i>
-            </div>
-          </div>
-          <div class="key-hints">
-            <span><kbd>WASD</kbd> guida</span>
-            <span><kbd>Spazio</kbd> freno a mano</span>
-            <span><kbd>C</kbd> camera</span>
-            <span><kbd>R</kbd> recupera</span>
-            <span><kbd>P</kbd> pausa</span>
           </div>
         </section>
 
