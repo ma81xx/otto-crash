@@ -53,6 +53,80 @@ export function steerToPoint(forwardX: number, forwardZ: number, dx: number, dz:
   return clamp(Math.atan2(right, ahead) / 0.5, -1, 1);
 }
 
+export const AI_DRIVING = {
+  /** Finestra di anticipo per la traiettoria che taglia l'interno della curva. */
+  CORNER_LOOK_START_M: 4,
+  CORNER_LOOK_END_M: 28,
+  CORNER_STEP_M: 2,
+  CORNER_REF_CURVATURE: 0.035,
+  MAX_CORNER_LINE_CUT_M: 3.6,
+  MAX_LINE_OFFSET_M: TRACK.HALF_WIDTH - 2.35,
+  /** Orizzonte di frenata e passo di campionamento della curvatura. */
+  BRAKE_HORIZON_M: 72,
+  BRAKE_STEP_M: 2,
+} as const;
+
+/**
+ * Offset laterale (metri, verso +right della pista) per tagliare l'interno della
+ * prossima curva. La curvatura con segno viene mediata su una finestra davanti
+ * all'auto con più peso verso l'apice; lineSkill 0 = nessun taglio, 1 = deciso.
+ */
+export function cornerLineBias(
+  signedCurvature: ArrayLike<number>,
+  sampleIndex: number,
+  samplesPerMeter: number,
+  lineSkill: number,
+): number {
+  const skill = clamp01(lineSkill);
+  const n = signedCurvature.length;
+  if (skill <= 0 || n === 0) return 0;
+  const span = AI_DRIVING.CORNER_LOOK_END_M - AI_DRIVING.CORNER_LOOK_START_M;
+  let sum = 0;
+  let weightSum = 0;
+  for (let d = AI_DRIVING.CORNER_LOOK_START_M; d <= AI_DRIVING.CORNER_LOOK_END_M; d += AI_DRIVING.CORNER_STEP_M) {
+    const offset = Math.round(d * samplesPerMeter);
+    const idx = ((sampleIndex + offset) % n + n) % n;
+    const t = (d - AI_DRIVING.CORNER_LOOK_START_M) / span;
+    const weight = 0.65 + 0.7 * Math.sin(Math.PI * t);
+    sum += signedCurvature[idx] * weight;
+    weightSum += weight;
+  }
+  const avg = sum / weightSum;
+  return Math.tanh(avg / AI_DRIVING.CORNER_REF_CURVATURE) * skill * AI_DRIVING.MAX_CORNER_LINE_CUT_M;
+}
+
+/**
+ * Velocità massima consentita ADESSO per arrivare alla velocità di curva corretta
+ * nei prossimi metri: v = sqrt(v_curva² + 2·a_frenata·distanza). Più alta è
+ * brakeDecel, più il pilota può staccare tardi; il minimo su tutto l'orizzonte
+ * tiene conto delle curve successive e della frenata progressiva.
+ */
+export function cornerEntrySpeedLimit(
+  curvature: ArrayLike<number>,
+  sampleIndex: number,
+  samplesPerMeter: number,
+  maxLatAccel: number,
+  brakeDecel: number,
+  horizonMeters: number = AI_DRIVING.BRAKE_HORIZON_M,
+  stepMeters: number = AI_DRIVING.BRAKE_STEP_M,
+): number {
+  const n = curvature.length;
+  if (n === 0) return Infinity;
+  const lat = Math.max(0.5, maxLatAccel);
+  const decel = Math.max(0.5, brakeDecel);
+  let limit = Infinity;
+  const step = Math.max(0.5, stepMeters);
+  for (let d = 0; d <= horizonMeters + 1e-6; d += step) {
+    const offset = Math.round(d * samplesPerMeter);
+    const idx = ((sampleIndex + offset) % n + n) % n;
+    const k = Math.max(curvature[idx], 1e-4);
+    const corner = Math.sqrt(lat / k);
+    const allowed = Math.sqrt(corner * corner + 2 * decel * d);
+    if (allowed < limit) limit = allowed;
+  }
+  return limit;
+}
+
 export interface AIDriverConfig {
   startU: number;
   laneOffset: number;
@@ -62,6 +136,12 @@ export interface AIDriverConfig {
   reactionTime: number;
   maxLatAccel?: number;
   maxSpeed?: number;
+  /** 0..1: quanto taglia l'interno in curva (0 = linea personale, 1 = deciso). */
+  lineSkill?: number;
+  /** Decelerazione efficace (m/s²): più alta = stacca più tardi. */
+  brakeDecel?: number;
+  /** Reattività dello sterzo (1 = base). */
+  steerResponse?: number;
 }
 
 /**
@@ -80,6 +160,10 @@ export class AIDriver {
   private throttle = 0;
   private brake = 0;
   private reaction: number;
+  private readonly lineSkill: number;
+  private readonly brakeDecel: number;
+  private readonly maxLatAccel: number;
+  private readonly steerResponse: number;
   private stuckTime = 0;
   private wrongWayTime = 0;
   private flippedTime = 0;
@@ -96,6 +180,10 @@ export class AIDriver {
     this.u = wrap01(config.startU);
     this.sampleIndex = Math.floor(this.u * TRACK.SAMPLES) % TRACK.SAMPLES;
     this.reaction = config.reactionTime;
+    this.lineSkill = clamp01(config.lineSkill ?? 0.5);
+    this.brakeDecel = clamp(config.brakeDecel ?? 8, 4, 14);
+    this.maxLatAccel = clamp(config.maxLatAccel ?? 7.5, 4, 14);
+    this.steerResponse = clamp(config.steerResponse ?? 1, 0.7, 1.3);
   }
 
   reset(u = this.config.startU, reaction = this.config.reactionTime): void {
@@ -163,52 +251,67 @@ export class AIDriver {
     const currentSample = this.track.samples[this.sampleIndex];
     const headingDot = forward.x * currentSample.forward.x + forward.z * currentSample.forward.z;
 
-    // Traiettoria personale: offset fisso più una lenta oscillazione lungo il giro.
-    const lane = clamp(
-      this.config.laneOffset + Math.sin(this.u * TAU + this.config.lanePhase) * this.config.laneSwing,
-      -(TRACK.HALF_WIDTH - 2.8),
+    // Traiettoria personale + taglio dell'interno: il punto bersaglio è sulla linea
+    // calcolata all'altezza del punto di aggancio, non semplicemente traslato.
+    const samplesPerMeter = this.track.samples.length / this.track.length;
+    const lookahead = clamp(4.4 + speed * 0.48, 5, 13.5);
+    const targetU = wrap01(this.u + lookahead / this.track.length);
+    const aheadFrame = this.track.frameAtU(targetU);
+    const baseLane = clamp(
+      this.config.laneOffset + Math.sin(targetU * TAU + this.config.lanePhase) * this.config.laneSwing,
+      -TRACK.HALF_WIDTH + 2.8,
       TRACK.HALF_WIDTH - 2.8,
     );
-    const lookahead = clamp(5 + speed * 0.55, 5.5, 15);
-    const aheadFrame = this.track.frameAtU(wrap01(this.u + lookahead / this.track.length));
+    const cornerBias = cornerLineBias(
+      this.track.signedCurvature,
+      this.sampleIndex,
+      samplesPerMeter,
+      this.lineSkill,
+    );
+    const lane = clamp(
+      baseLane + cornerBias,
+      -AI_DRIVING.MAX_LINE_OFFSET_M,
+      AI_DRIVING.MAX_LINE_OFFSET_M,
+    );
     this.tmpTarget.copy(aheadFrame.pos).addScaledVector(aheadFrame.right, lane);
-    const steerTarget = steerToPoint(
-      forward.x,
-      forward.z,
-      this.tmpTarget.x - pos.x,
-      this.tmpTarget.z - pos.z,
+    const steerTarget = clamp(
+      steerToPoint(forward.x, forward.z, this.tmpTarget.x - pos.x, this.tmpTarget.z - pos.z) *
+        this.steerResponse,
+      -1,
+      1,
     );
 
-    // Velocità obiettivo: limite di punta più il vincolo di curvatura dei prossimi metri.
-    // Un'auto con integrità ridotta rallenta anche nelle traiettorie scelte dall'IA.
+    // Velocità obiettivo: limite di punta e frenata calcolata sulla curvatura dei
+    // prossimi metri (v = sqrt(v_curva² + 2·a_frenata·distanza)). L'integrità ridotta
+    // scala sia il limite sia la velocità di curva, come per il giocatore.
     const integrityFactor = integrityPerformanceFactor(car.telemetry.integrity);
-    const maxSpeed = this.config.maxSpeed ?? 25.5;
-    const maxLatAccel = this.config.maxLatAccel ?? 7.5;
-    let targetSpeed = maxSpeed * this.config.pace * integrityFactor;
-    const samplesPerMeter = this.track.samples.length / this.track.length;
-    const lookSamples = Math.round(34 * samplesPerMeter);
-    for (let d = 2; d <= lookSamples; d += 4) {
-      const k = this.track.curvature[(this.sampleIndex + d) % this.track.samples.length];
-      const corner = Math.sqrt(maxLatAccel / Math.max(k, 1e-4)) * this.config.pace * integrityFactor;
-      if (corner < targetSpeed) targetSpeed = corner;
-    }
+    const maxSpeed = (this.config.maxSpeed ?? 25.5) * this.config.pace * integrityFactor;
+    const cornerLimit =
+      cornerEntrySpeedLimit(
+        this.track.curvature,
+        this.sampleIndex,
+        samplesPerMeter,
+        this.maxLatAccel,
+        this.brakeDecel,
+      ) * integrityFactor;
+    let targetSpeed = Math.min(maxSpeed, cornerLimit);
     targetSpeed = Math.max(targetSpeed, 7.5 * integrityFactor);
 
     const speedDiff = targetSpeed - Math.max(0, forwardSpeed);
     let throttleTarget = 0;
     let brakeTarget = 0;
-    if (speedDiff > 0.3) {
-      throttleTarget = clamp01(0.25 + speedDiff * 0.5);
+    if (speedDiff > 0.25) {
+      throttleTarget = clamp01(0.3 + speedDiff * 0.55);
       if (forwardSpeed < 2.2) throttleTarget = 1;
-    } else if (speedDiff < -0.7) {
-      brakeTarget = clamp01(-speedDiff * 0.22);
+    } else if (speedDiff < -0.35) {
+      brakeTarget = clamp01(-speedDiff * 0.28);
     } else {
       throttleTarget = 0.2;
     }
 
-    this.steer = damp(this.steer, steerTarget, 11, dt);
+    this.steer = damp(this.steer, steerTarget, 11 * this.steerResponse, dt);
     this.throttle = damp(this.throttle, throttleTarget, throttleTarget > this.throttle ? 8 : 11, dt);
-    this.brake = damp(this.brake, brakeTarget, brakeTarget > this.brake ? 9 : 12, dt);
+    this.brake = damp(this.brake, brakeTarget, brakeTarget > this.brake ? 10 : 12, dt);
 
     // Recupero automatico: ribaltata, bloccata o contro-mano.
     if (up.y < 0.35) this.flippedTime += dt;

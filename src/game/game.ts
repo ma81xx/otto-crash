@@ -59,10 +59,90 @@ const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_KEY = "otto.slowmo.v1";
 const WEATHER_KEY = "otto.weather.v1";
 const COLLISION_GAIN = 0.5;
-const RIVAL_COLORS = [0x2f7bff, 0xffb31f, 0x20c997, 0xa259ff, 0xf2f2f2];
-const RIVAL_NAMES = ["BLU", "GIALLA", "VERDE", "VIOLA", "BIANCA"];
-const RIVAL_LANES = [-2.9, 2.6, -1.2, 1.4, -3.1];
-const RIVAL_PACES = [1.0, 0.96, 0.92, 1.03, 0.9];
+
+interface RivalProfile {
+  name: string;
+  color: number;
+  laneOffset: number;
+  laneSwing: number;
+  lanePhase: number;
+  pace: number;
+  launchDelay: number;
+  lineSkill: number;
+  brakeDecel: number;
+  maxLatAccel: number;
+  steerResponse: number;
+}
+
+// Piloti volutamente diversi: BLU equilibrato, GIALLA stacca tardi, VERDE prudente,
+// VIOLA gran tagliatore di curve, BIANCA pulita e decisa sul freno.
+const RIVAL_PROFILES: RivalProfile[] = [
+  {
+    name: "BLU",
+    color: 0x2f7bff,
+    laneOffset: -2.9,
+    laneSwing: 0.75,
+    lanePhase: 0,
+    pace: 1.04,
+    launchDelay: 0.1,
+    lineSkill: 0.65,
+    brakeDecel: 8.8,
+    maxLatAccel: 8.5,
+    steerResponse: 1.0,
+  },
+  {
+    name: "GIALLA",
+    color: 0xffb31f,
+    laneOffset: 2.6,
+    laneSwing: 0.9,
+    lanePhase: 1.37,
+    pace: 1.02,
+    launchDelay: 0.14,
+    lineSkill: 0.45,
+    brakeDecel: 11.5,
+    maxLatAccel: 8.2,
+    steerResponse: 0.98,
+  },
+  {
+    name: "VERDE",
+    color: 0x20c997,
+    laneOffset: -1.2,
+    laneSwing: 1.05,
+    lanePhase: 2.74,
+    pace: 0.93,
+    launchDelay: 0.18,
+    lineSkill: 0.2,
+    brakeDecel: 6.2,
+    maxLatAccel: 7.0,
+    steerResponse: 0.9,
+  },
+  {
+    name: "VIOLA",
+    color: 0xa259ff,
+    laneOffset: 1.4,
+    laneSwing: 0.75,
+    lanePhase: 4.11,
+    pace: 1.06,
+    launchDelay: 0.22,
+    lineSkill: 1.0,
+    brakeDecel: 9.0,
+    maxLatAccel: 9.5,
+    steerResponse: 1.08,
+  },
+  {
+    name: "BIANCA",
+    color: 0xf2f2f2,
+    laneOffset: -3.1,
+    laneSwing: 0.9,
+    lanePhase: 5.48,
+    pace: 1.0,
+    launchDelay: 0.26,
+    lineSkill: 0.8,
+    brakeDecel: 9.8,
+    maxLatAccel: 8.7,
+    steerResponse: 1.04,
+  },
+];
 
 function readDeviceHints(): { cores: number; memoryGb: number } {
   const nav = navigator as Navigator & { deviceMemory?: number };
@@ -414,28 +494,33 @@ export class Game {
   }
 
   private createRivals(): void {
-    const count = Math.min(RIVAL_COLORS.length, START_GRID.SLOTS - 1);
+    const count = Math.min(RIVAL_PROFILES.length, START_GRID.SLOTS - 1);
     for (let i = 0; i < count; i++) {
+      const profile = RIVAL_PROFILES[i];
       const slot = i;
       const info = gridSlot(slot);
-      const launchDelay = 0.1 + i * 0.04;
+      const launchDelay = profile.launchDelay;
       const car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.gridFrames[slot], {
         id: `rival-${i + 1}`,
-        paintColor: RIVAL_COLORS[i % RIVAL_COLORS.length],
+        paintColor: profile.color,
         skidOffset: (i + 1) * 4,
       });
       const ai = new AIDriver(car, this.track, {
         startU: info.u,
-        laneOffset: RIVAL_LANES[i % RIVAL_LANES.length],
-        laneSwing: 0.75 + (i % 3) * 0.15,
-        lanePhase: i * 1.37,
-        pace: RIVAL_PACES[i % RIVAL_PACES.length],
+        laneOffset: profile.laneOffset,
+        laneSwing: profile.laneSwing,
+        lanePhase: profile.lanePhase,
+        pace: profile.pace,
         reactionTime: launchDelay,
+        lineSkill: profile.lineSkill,
+        brakeDecel: profile.brakeDecel,
+        maxLatAccel: profile.maxLatAccel,
+        steerResponse: profile.steerResponse,
       });
       this.rivals.push({
         car,
         ai,
-        name: RIVAL_NAMES[i % RIVAL_NAMES.length],
+        name: profile.name,
         slot,
         launchDelay,
       });

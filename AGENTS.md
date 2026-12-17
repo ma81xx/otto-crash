@@ -138,11 +138,20 @@ docs/screenshots/           screenshot usati nel README (versionati)
   subito la telemetria a zero.
 - Ogni rivale è una vera `Car` (stessa fisica a ray-cast, stessi danni) con `id`,
   `paintColor` e `skidOffset` distinti. Il pilota automatico `AIDriver` segue la
-  pista con offset/ritmo personali, usa `Track.curvature` per rallentare in curva e
-  recupera se ribaltato, bloccato o contro-mano. Il progresso usa `nearest` con hint
-  per non saltare di ramo all'incrocio.
-- `steerToPoint()` e `gridSlot()` sono funzioni pure testate in `tests/ai.test.ts`.
-  Lo sterzo positivo è a destra; non invertire la convenzione.
+  pista con offset/ritmo personali, usa `Track.curvature` e `Track.signedCurvature`
+  per la velocità e la traiettoria, e recupera se ribaltato, bloccato o contro-mano.
+  Il progresso usa `nearest` con hint per non saltare di ramo all'incrocio.
+- Abilità rivali non uniforme: `RIVAL_PROFILES` in `game.ts` assegna a ogni pilota
+  `lineSkill` (quanto taglia l'interno), `brakeDecel` (più alto = stacca più tardi),
+  `maxLatAccel` (tenuta in curva), `steerResponse` e `pace`. Conservare le differenze
+  di carattere (BLU equilibrata, GIALLA stacca tardi, VERDE prudente, VIOLA taglia
+  molto, BIANCA pulita e decisa): non uniformarle e non riportare tutti i piloti a
+  frenata/linea identiche. `cornerLineBias()` sceglie l'interno con il segno di
+  `signedCurvature` e va limitata a `AI_DRIVING.MAX_LINE_OFFSET_M`; `cornerEntrySpeedLimit()`
+  calcola `v = sqrt(v_curva² + 2·brakeDecel·distanza)` sull'orizzonte di frenata.
+- `steerToPoint()`, `gridSlot()`, `cornerLineBias()` e `cornerEntrySpeedLimit()` sono
+  funzioni pure testate in `tests/ai.test.ts`. Lo sterzo positivo è a destra; non
+  invertire la convenzione.
 - I `ContactBurst` sono per auto (`carIndex`) e per sorgente (`wall`, `pillar`, `car`
   con `otherCarIndex`). I danni si applicano a tutte le auto; punteggio, shake,
   lampi e regia slow-motion solo al giocatore (`carIndex === 0`). L'audio degli urti
@@ -386,7 +395,7 @@ yarn test
 
 I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 `pickShardsByProximity`), helper di tempo, curva e soglie slow-motion
-(`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo IA
+(`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo e abilità IA
 (`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
 (`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`)
@@ -459,6 +468,11 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
     rivali non partono; al verde parte la fisica, il verde resta ~1,2 s e poi overlay e
     semaforo si spengono. Pausa/ripresa durante il countdown riprende dal punto giusto;
     `__otto.crash()` e `__otto.skipCountdown()` saltano il countdown.
+13. Avversari: in una gara simulata senza giocatore le rivali completano giri puliti
+    senza recuperi ripetuti, con tempi diversi tra i profili (VIOLA/BIANCA più veloci,
+    GIALLA costante ma con frenata più tardiva, VERDE più lenta); nessuna deve finire
+    contro i muri a ogni curva o restare bloccata. Il test puro in `tests/ai.test.ts`
+    verifica taglio curva e frenata cinematica.
 
 ## Convenzioni di stile
 

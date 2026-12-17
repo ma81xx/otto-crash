@@ -126,7 +126,12 @@ function nearCrossing(pos: THREE.Vector3, extra = 0): boolean {
   return pos.x * pos.x + pos.z * pos.z < r * r;
 }
 
-function buildSamples(): { samples: TrackSample[]; length: number; curvature: Float32Array } {
+function buildSamples(): {
+  samples: TrackSample[];
+  length: number;
+  curvature: Float32Array;
+  signedCurvature: Float32Array;
+} {
   const n = TRACK.SAMPLES;
   const p = new THREE.Vector3();
   const pNext = new THREE.Vector3();
@@ -165,7 +170,9 @@ function buildSamples(): { samples: TrackSample[]; length: number; curvature: Fl
   }
 
   // Curvatura (1/m) per campione: serve alla guida autonoma delle rivali.
+  // signedCurvature è positiva quando la tangente ruota verso +right (interno curva).
   const curvature = new Float32Array(n);
+  const signedCurvature = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const a = raw[(i - 2 + n) % n].forward;
     const b = raw[(i + 2) % n].forward;
@@ -174,9 +181,12 @@ function buildSamples(): { samples: TrackSample[]; length: number; curvature: Fl
     for (let k = -2; k < 2; k++) {
       span += raw[(i + k + n) % n].pos.distanceTo(raw[(i + k + 1 + n) % n].pos);
     }
-    curvature[i] = Math.acos(dot) / Math.max(0.001, span);
+    const magnitude = Math.acos(dot) / Math.max(0.001, span);
+    curvature[i] = magnitude;
+    const crossY = a.z * b.x - a.x * b.z;
+    signedCurvature[i] = (crossY >= 0 ? 1 : -1) * magnitude;
   }
-  return { samples: raw, length: dist, curvature };
+  return { samples: raw, length: dist, curvature, signedCurvature };
 }
 
 function buildRibbonGeometry(
@@ -409,6 +419,7 @@ export class Track {
   readonly samples: TrackSample[];
   readonly length: number;
   readonly curvature: Float32Array;
+  readonly signedCurvature: Float32Array;
   readonly group = new THREE.Group();
   readonly staticSurfaces = new Map<number, StaticSurface>();
 
@@ -431,6 +442,7 @@ export class Track {
     this.samples = built.samples;
     this.length = built.length;
     this.curvature = built.curvature;
+    this.signedCurvature = built.signedCurvature;
     this.group.name = "track";
 
     this.buildRoad();
