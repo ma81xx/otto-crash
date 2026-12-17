@@ -1,7 +1,14 @@
 import * as THREE from "three";
-import { createGrassTexture } from "./textures";
-import { mulberry32, TAU } from "./math";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { createGrassTexture, createLightPoolTexture, createSparkleTexture } from "./textures";
+import { mulberry32, TAU, wrapDelta } from "./math";
 import { TRACK, Track } from "./track";
+import {
+  WEATHER_LOOKS,
+  type WeatherLook,
+  type WeatherMode,
+  type WeatherSkyLook,
+} from "./weather";
 
 export const SUN_DIRECTION = new THREE.Vector3(-0.58, 0.2, -0.79).normalize();
 
@@ -22,6 +29,16 @@ const SKY_FRAGMENT = /* glsl */ `
   uniform vec3 uMid;
   uniform vec3 uHorizon;
   uniform vec3 uSun;
+  uniform vec3 uGlowA;
+  uniform vec3 uGlowB;
+  uniform vec3 uCloudA;
+  uniform vec3 uCloudB;
+  uniform float uCloudLo;
+  uniform float uCloudHi;
+  uniform float uCloudOpacity;
+  uniform float uStars;
+  uniform float uSunGlow;
+  uniform float uSunDisc;
   uniform float uTime;
 
   float hash(vec2 p) {
@@ -54,21 +71,38 @@ const SKY_FRAGMENT = /* glsl */ `
 
     float sd = max(dot(d, uSunDir), 0.0);
     float sunDisc = smoothstep(0.99935, 0.99965, sd);
-    vec3 litHorizon = mix(vec3(0.98, 0.42, 0.28), vec3(1.0, 0.72, 0.42), pow(sd, 2.0));
-    col = mix(col, litHorizon, pow(sd, 5.0) * 0.42 * (1.0 - smoothstep(0.0, 0.45, h)));
+    vec3 litHorizon = mix(uGlowA, uGlowB, pow(sd, 2.0));
+    col = mix(col, litHorizon, pow(sd, 5.0) * 0.42 * uSunGlow * (1.0 - smoothstep(0.0, 0.45, h)));
 
     // Nubi sottili, stirate verso l'orizzonte
     float cloudLayer = smoothstep(0.015, 0.14, h) * (1.0 - smoothstep(0.34, 0.72, h));
+    float cloudCover = 0.0;
     if (cloudLayer > 0.001) {
       vec2 cuv = d.xz / (d.y + 0.24) * vec2(0.44, 0.62) + vec2(uTime * 0.0035, 0.0);
       float f = fbm(cuv + fbm(cuv * 1.7) * 0.6);
       float streak = fbm(cuv * vec2(0.5, 2.4) + 3.1);
-      float cloud = smoothstep(0.52, 0.78, f * 0.72 + streak * 0.36);
-      vec3 cloudCol = mix(vec3(0.4, 0.22, 0.32), vec3(1.0, 0.63, 0.4), 0.35 + 0.65 * pow(sd, 2.5));
-      col = mix(col, cloudCol, cloud * cloudLayer * 0.72);
+      cloudCover = smoothstep(uCloudLo, uCloudHi, f * 0.72 + streak * 0.36);
+      vec3 cloudCol = mix(uCloudA, uCloudB, 0.35 + 0.65 * pow(sd, 2.5));
+      col = mix(col, cloudCol, cloudCover * cloudLayer * uCloudOpacity);
     }
 
-    col += uSun * (sunDisc * 11.0 + pow(sd, 180.0) * 1.6 + pow(sd, 26.0) * 0.38 + pow(sd, 6.0) * 0.12);
+    // Stelle notturne procedurali: nessuna geometria o texture aggiuntiva.
+    if (uStars > 0.001) {
+      vec2 suv = d.xz / (d.y + 0.22) * 150.0;
+      vec2 cell = floor(suv);
+      vec2 sf = fract(suv) - 0.5;
+      float seed = hash(cell);
+      float point = smoothstep(0.16, 0.0, length(sf));
+      float star = step(0.986, seed) * point;
+      float twinkle = 0.65 + 0.35 * sin(uTime * (1.2 + seed * 3.0) + seed * 40.0);
+      float clearSky = 1.0 - cloudCover * cloudLayer * uCloudOpacity;
+      col += vec3(0.72, 0.82, 1.0) * star * twinkle * smoothstep(0.02, 0.2, h) * uStars * clearSky;
+    }
+
+    col += uSun * (
+      sunDisc * 11.0 * uSunDisc +
+      (pow(sd, 180.0) * 1.6 + pow(sd, 26.0) * 0.38 + pow(sd, 6.0) * 0.12) * uSunGlow
+    );
     if (h < 0.0) {
       col = mix(col, uHorizon * 0.55, smoothstep(0.0, -0.06, h));
     }
@@ -83,6 +117,48 @@ export interface Environment {
   fillLight: THREE.DirectionalLight;
   update(time: number, camera: THREE.Camera, focus: THREE.Vector3): void;
   applyQuality(high: boolean, renderer: THREE.WebGLRenderer): void;
+  setWeather(mode: WeatherMode): void;
+}
+
+function createSkyUniforms() {
+  return {
+    uSunDir: { value: new THREE.Vector3() },
+    uTop: { value: new THREE.Color() },
+    uMid: { value: new THREE.Color() },
+    uHorizon: { value: new THREE.Color() },
+    uSun: { value: new THREE.Color() },
+    uGlowA: { value: new THREE.Vector3() },
+    uGlowB: { value: new THREE.Vector3() },
+    uCloudA: { value: new THREE.Vector3() },
+    uCloudB: { value: new THREE.Vector3() },
+    uCloudLo: { value: 0.52 },
+    uCloudHi: { value: 0.78 },
+    uCloudOpacity: { value: 0.72 },
+    uStars: { value: 0 },
+    uSunGlow: { value: 1 },
+    uSunDisc: { value: 1 },
+    uTime: { value: 0 },
+  };
+}
+
+type SkyUniforms = ReturnType<typeof createSkyUniforms>;
+
+function applySkyLook(uniforms: SkyUniforms, sky: WeatherSkyLook): void {
+  uniforms.uSunDir.value.set(sky.sunDir[0], sky.sunDir[1], sky.sunDir[2]).normalize();
+  uniforms.uTop.value.setHex(sky.top);
+  uniforms.uMid.value.setHex(sky.mid);
+  uniforms.uHorizon.value.setHex(sky.horizon);
+  uniforms.uSun.value.setHex(sky.sun);
+  uniforms.uGlowA.value.set(sky.glowA[0], sky.glowA[1], sky.glowA[2]);
+  uniforms.uGlowB.value.set(sky.glowB[0], sky.glowB[1], sky.glowB[2]);
+  uniforms.uCloudA.value.set(sky.cloudA[0], sky.cloudA[1], sky.cloudA[2]);
+  uniforms.uCloudB.value.set(sky.cloudB[0], sky.cloudB[1], sky.cloudB[2]);
+  uniforms.uCloudLo.value = sky.cloudLo;
+  uniforms.uCloudHi.value = sky.cloudHi;
+  uniforms.uCloudOpacity.value = sky.cloudOpacity;
+  uniforms.uStars.value = sky.stars;
+  uniforms.uSunGlow.value = sky.sunGlow;
+  uniforms.uSunDisc.value = sky.sunDisc;
 }
 
 function circleDistance(ax: number, az: number, bx: number, bz: number): number {
@@ -97,14 +173,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   const rng = mulberry32(20261215);
 
   // ── Cielo ────────────────────────────────────────────────────────────────
-  const skyUniforms = {
-    uSunDir: { value: SUN_DIRECTION.clone() },
-    uTop: { value: new THREE.Color(0x152752) },
-    uMid: { value: new THREE.Color(0xa04a70) },
-    uHorizon: { value: new THREE.Color(0xffb467) },
-    uSun: { value: new THREE.Color(0xffd394) },
-    uTime: { value: 0 },
-  };
+  const skyUniforms = createSkyUniforms();
   const skyMat = new THREE.ShaderMaterial({
     uniforms: skyUniforms,
     vertexShader: SKY_VERTEX,
@@ -117,26 +186,36 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   sky.frustumCulled = false;
   sky.renderOrder = -20;
   group.add(sky);
-  scene.background = new THREE.Color(0xe99b6e);
-  scene.fog = new THREE.Fog(0xea9c72, 140, 650);
+  const background = new THREE.Color(0xe99b6e);
+  const fog = new THREE.Fog(0xea9c72, 140, 650);
+  scene.background = background;
+  scene.fog = fog;
 
-  // Mappa d'ambiente generata dal cielo: riflessi credibili su vernice, vetri e cromature.
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    const envSkyMat = skyMat.clone();
-    envSkyMat.uniforms.uSunDir.value = SUN_DIRECTION.clone();
-    const envSky = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), envSkyMat);
-    envScene.add(envSky);
-    const envRT = pmrem.fromScene(envScene, 0.04, 0.1, 100);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.72;
-    envSky.geometry.dispose();
-    envSkyMat.dispose();
-    pmrem.dispose();
-  } catch (err) {
-    console.warn("Mappa d'ambiente non disponibile", err);
-  }
+  // Mappe d'ambiente generate dal cielo e messe in cache per meteo: riflessi
+  // credibili su vernice, vetri e asfalto bagnato si aggiornano solo al cambio meteo.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  const envMaps = new Map<WeatherMode, THREE.WebGLRenderTarget>();
+  const ensureEnvMap = (mode: WeatherMode): THREE.Texture | null => {
+    const cached = envMaps.get(mode);
+    if (cached) return cached.texture;
+    try {
+      const envSkyMat = skyMat.clone();
+      applySkyLook(envSkyMat.uniforms as SkyUniforms, WEATHER_LOOKS[mode].sky);
+      const envGeo = new THREE.SphereGeometry(50, 32, 16);
+      const envSky = new THREE.Mesh(envGeo, envSkyMat);
+      envScene.add(envSky);
+      const envRT = pmrem.fromScene(envScene, 0.04, 0.1, 100);
+      envScene.remove(envSky);
+      envGeo.dispose();
+      envSkyMat.dispose();
+      envMaps.set(mode, envRT);
+      return envRT.texture;
+    } catch (err) {
+      console.warn("Mappa d'ambiente non disponibile", err);
+      return null;
+    }
+  };
 
   // ── Luci ─────────────────────────────────────────────────────────────────
   const hemi = new THREE.HemisphereLight(0xb8cbff, 0x4c382e, 1.05);
@@ -159,6 +238,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   const fillLight = new THREE.DirectionalLight(0x93b4ff, 0.62);
   fillLight.position.set(35, 48, 70);
   scene.add(fillLight);
+  const keyDir = SUN_DIRECTION.clone();
 
   // ── Prato ────────────────────────────────────────────────────────────────
   const grassTex = createGrassTexture();
@@ -413,6 +493,190 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
     group.add(tower);
   });
 
+  // ── Lampioni fuori dal percorso e pozze di luce ──────────────────────────
+  // Solo illuminazione finta (emissivi + aloni additivi): nessuna luce dinamica extra.
+  const streetLamps = new THREE.Group();
+  streetLamps.name = "street-lamps";
+  streetLamps.visible = false;
+  group.add(streetLamps);
+
+  const mergeParts = (parts: THREE.BufferGeometry[]): THREE.BufferGeometry => {
+    const merged = mergeGeometries(parts, false);
+    if (!merged) throw new Error("Impossibile unire le geometrie dell'ambiente");
+    return merged;
+  };
+  const streetPoleGeo = mergeParts([
+    new THREE.CylinderGeometry(0.075, 0.13, 6.2, 6).translate(0, 3.1, 0),
+    new THREE.BoxGeometry(1.72, 0.085, 0.085).translate(-0.8, 6.22, 0),
+    new THREE.BoxGeometry(0.56, 0.14, 0.27).translate(-1.66, 6.16, 0),
+  ]);
+  const streetBulbGeo = new THREE.BoxGeometry(0.44, 0.05, 0.2).translate(-1.66, 6.075, 0);
+  const streetBulbMat = new THREE.MeshStandardMaterial({
+    color: 0x8a8d96,
+    emissive: 0xffd596,
+    emissiveIntensity: 0,
+    roughness: 0.35,
+    metalness: 0.1,
+  });
+
+  interface StreetLampSpot {
+    base: THREE.Vector3;
+    frame: ReturnType<Track["frameAtU"]>;
+    side: 1 | -1;
+  }
+  const streetSpots: StreetLampSpot[] = [];
+  const STREET_LAMP_COUNT = 22;
+  for (let i = 0; i < STREET_LAMP_COUNT; i++) {
+    const u = (i + 0.4) / STREET_LAMP_COUNT;
+    const frame = track.frameAtU(u);
+    // Niente lampioni nel mezzo dell'incrocio centrale.
+    const crossingRadius = TRACK.CROSSING_CLEAR_RADIUS + 5.5;
+    if (frame.pos.x * frame.pos.x + frame.pos.z * frame.pos.z < crossingRadius * crossingRadius) continue;
+    let side: 1 | -1 = i % 2 === 0 ? -1 : 1;
+    // Davanti alla tribuna il lato destro è occupato: il lampione passa a sinistra.
+    if (Math.abs(wrapDelta(u, TRACK.START_U)) * track.length < 20 && side === 1) side = -1;
+    const base = frame.pos.clone().addScaledVector(frame.right, side * (TRACK.WALL_OFFSET + 2.75));
+    streetSpots.push({ base, frame, side });
+  }
+
+  const streetPoles = new THREE.InstancedMesh(streetPoleGeo, poleMat, streetSpots.length);
+  const streetBulbs = new THREE.InstancedMesh(streetBulbGeo, streetBulbMat, streetSpots.length);
+  streetPoles.frustumCulled = false;
+  streetBulbs.frustumCulled = false;
+  const upAxis = new THREE.Vector3(0, 1, 0);
+  const basisX = new THREE.Vector3();
+  const basisZ = new THREE.Vector3();
+  const basisMat = new THREE.Matrix4();
+  streetSpots.forEach((spot, i) => {
+    const f = spot.frame;
+    basisX.copy(f.right).multiplyScalar(spot.side);
+    basisZ.crossVectors(basisX, upAxis).normalize();
+    basisMat.makeBasis(basisX, upAxis, basisZ);
+    dummy.position.copy(spot.base);
+    dummy.quaternion.setFromRotationMatrix(basisMat);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    streetPoles.setMatrixAt(i, dummy.matrix);
+    streetBulbs.setMatrixAt(i, dummy.matrix);
+  });
+  streetPoles.instanceMatrix.needsUpdate = true;
+  streetBulbs.instanceMatrix.needsUpdate = true;
+  streetLamps.add(streetPoles, streetBulbs);
+
+  interface LightPoolSpot {
+    x: number;
+    z: number;
+    width: number;
+    depth: number;
+    yaw: number;
+    y: number;
+  }
+  const poolSpots: LightPoolSpot[] = [];
+  const lampGlowSpots: THREE.Vector3[] = [];
+  streetSpots.forEach((spot, i) => {
+    const f = spot.frame;
+    // Il cono di luce del lampione cade sulla corsia dal suo lato.
+    const center = f.pos.clone().addScaledVector(f.right, spot.side * (TRACK.HALF_WIDTH - 0.9));
+    poolSpots.push({
+      x: center.x,
+      z: center.z,
+      width: 19.5,
+      depth: 27,
+      yaw: f.yaw,
+      y: 0.046 + (i % 4) * 0.0012,
+    });
+    const bulb = spot.base.clone().addScaledVector(f.right, spot.side * -1.66);
+    bulb.y = 6.1;
+    lampGlowSpots.push(bulb);
+  });
+  // Anche le torri faro esistenti accendono una pozza ampia di notte.
+  towerUs.forEach((u, i) => {
+    const f = track.frameAtU(u);
+    poolSpots.push({
+      x: f.pos.x,
+      z: f.pos.z,
+      width: 34,
+      depth: 40,
+      yaw: f.yaw,
+      y: 0.044 + (i % 3) * 0.0012,
+    });
+    const side = i % 2 === 0 ? -1 : 1;
+    const glow = f.pos.clone().addScaledVector(f.right, side * (TRACK.WALL_OFFSET + 5.0 - 0.6));
+    glow.y = 12.6;
+    lampGlowSpots.push(glow);
+  });
+  const poolGeo = new THREE.PlaneGeometry(1, 1);
+  poolGeo.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: createLightPoolTexture(),
+    color: 0xffdfb2,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+  const lightPools = new THREE.InstancedMesh(poolGeo, poolMat, poolSpots.length);
+  lightPools.renderOrder = 3;
+  lightPools.frustumCulled = false;
+  poolSpots.forEach((spot, i) => {
+    dummy.position.set(spot.x, spot.y, spot.z);
+    dummy.rotation.set(0, spot.yaw, 0);
+    dummy.scale.set(spot.width, 1, spot.depth);
+    dummy.updateMatrix();
+    lightPools.setMatrixAt(i, dummy.matrix);
+  });
+  lightPools.instanceMatrix.needsUpdate = true;
+  streetLamps.add(lightPools);
+
+  // Aloni luminosi dei lampioni e delle torri: un unico Points additivo, solo di notte.
+  const glowGeo = new THREE.BufferGeometry().setFromPoints(lampGlowSpots);
+  const glowMat = new THREE.PointsMaterial({
+    map: createSparkleTexture(),
+    color: 0xffe0aa,
+    size: 1.6,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+  });
+  const lampGlows = new THREE.Points(glowGeo, glowMat);
+  lampGlows.renderOrder = 4;
+  lampGlows.frustumCulled = false;
+  streetLamps.add(lampGlows);
+
+  // ── Meteo ────────────────────────────────────────────────────────────────
+  const applyWeather = (mode: WeatherMode): void => {
+    const look: WeatherLook = WEATHER_LOOKS[mode];
+    applySkyLook(skyUniforms, look.sky);
+    background.setHex(look.background);
+    fog.color.setHex(look.fog);
+    fog.near = look.fogNear;
+    fog.far = look.fogFar;
+    const envTex = ensureEnvMap(mode);
+    if (envTex) scene.environment = envTex;
+    scene.environmentIntensity = look.environmentIntensity;
+
+    hemi.color.setHex(look.hemiSky);
+    hemi.groundColor.setHex(look.hemiGround);
+    hemi.intensity = look.hemiIntensity;
+    sunLight.color.setHex(look.keyColor);
+    sunLight.intensity = look.keyIntensity;
+    fillLight.color.setHex(look.fillColor);
+    fillLight.intensity = look.fillIntensity;
+    keyDir.set(look.sky.sunDir[0], look.sky.sunDir[1], look.sky.sunDir[2]).normalize();
+
+    // Lampioni e torri: di giorno restano com'erano, di notte si accendono.
+    streetLamps.visible = look.streetLamps;
+    streetBulbMat.emissiveIntensity = look.streetLamps ? 4.6 : 0;
+    lampMat.emissiveIntensity = look.streetLamps ? 4.4 : mode === "rain" ? 1.5 : 2.4;
+  };
+
   const applyQuality = (high: boolean, renderer: THREE.WebGLRenderer): void => {
     sunLight.castShadow = high;
     const size = high ? 2048 : 1024;
@@ -430,10 +694,13 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   const update = (time: number, camera: THREE.Camera, focus: THREE.Vector3): void => {
     sky.position.copy(camera.position);
     skyUniforms.uTime.value = time;
-    sunLight.position.copy(focus).addScaledVector(SUN_DIRECTION, 120);
+    sunLight.position.copy(focus).addScaledVector(keyDir, 120);
     sunLight.target.position.copy(focus);
     sunLight.target.updateMatrixWorld();
   };
 
-  return { group, sky, sunLight, fillLight, update, applyQuality };
+  // Imposta subito il tramonto originale (stessi colori di prima) e prepara la mappa d'ambiente.
+  applyWeather("sun");
+
+  return { group, sky, sunLight, fillLight, update, applyQuality, setWeather: applyWeather };
 }

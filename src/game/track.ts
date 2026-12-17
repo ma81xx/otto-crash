@@ -1,12 +1,55 @@
 import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
-import { clamp01, TAU, wrap01 } from "./math";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { clamp01, mulberry32, TAU, wrap01 } from "./math";
 import {
   createAsphaltTexture,
   createBannerTexture,
   createCheckerTexture,
   createGravelTexture,
 } from "./textures";
+
+const PUDDLE_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const PUDDLE_FRAGMENT = /* glsl */ `
+  precision highp float;
+  varying vec2 vUv;
+  uniform float uTime;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  void main() {
+    vec2 c = vUv - 0.5;
+    float d = length(c * vec2(0.92, 1.12));
+    float mask = smoothstep(0.5, 0.24, d);
+
+    // Riflesso freddo del cielo con leggere increspature
+    float sheen = 0.5 + 0.5 * sin((c.x * 15.0 + c.y * 8.0) + uTime * 0.8 + c.y * 9.0);
+
+    // Gocce di pioggia che allargano cerchi indipendenti sulla pozza
+    vec2 grid = vUv * vec2(7.0, 4.0);
+    vec2 cell = floor(grid);
+    vec2 cf = fract(grid) - 0.5 + (vec2(hash21(cell + 2.3), hash21(cell + 7.1)) - 0.5) * 0.35;
+    float seed = hash21(cell);
+    float phase = fract(uTime * (0.5 + seed * 0.55) + seed * 9.0);
+    float ring = smoothstep(0.065, 0.0, abs(length(cf) - phase * 0.32)) * (1.0 - phase);
+
+    vec3 baseCol = mix(vec3(0.12, 0.18, 0.27), vec3(0.4, 0.5, 0.63), 0.32 + 0.48 * sheen);
+    vec3 col = baseCol + vec3(0.12, 0.16, 0.2) * ring;
+    float alpha = mask * (0.1 + 0.12 * sheen + 0.3 * ring);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
 
 export const COLLISION = {
   WORLD: 0x0001,
@@ -368,6 +411,15 @@ export class Track {
   readonly group = new THREE.Group();
   readonly staticSurfaces = new Map<number, StaticSurface>();
 
+  private roadMat!: THREE.MeshStandardMaterial;
+  private kerbMat!: THREE.MeshStandardMaterial;
+  private lineMat!: THREE.MeshStandardMaterial;
+  private barrierMat!: THREE.MeshStandardMaterial;
+  private gravelMat!: THREE.MeshStandardMaterial;
+  private puddleMesh!: THREE.Mesh;
+  private puddleMat!: THREE.ShaderMaterial;
+  private wet = false;
+
   constructor(
     private readonly scene: THREE.Scene,
     private readonly world: RAPIER.World,
@@ -382,6 +434,7 @@ export class Track {
     this.buildKerbsAndLines();
     this.buildBarriers();
     this.buildStartGantry();
+    this.buildPuddles();
     scene.add(this.group);
   }
 
@@ -421,6 +474,7 @@ export class Track {
       roughness: 0.92,
       metalness: 0.02,
     });
+    this.roadMat = mat;
     const geo = buildRibbonGeometry(
       this.samples,
       -TRACK.HALF_WIDTH,
@@ -460,6 +514,7 @@ export class Track {
       color: 0xcbbda6,
       roughness: 1,
     });
+    this.gravelMat = gravelMat;
     for (const side of [-1, 1] as const) {
       const inner = side * (TRACK.HALF_WIDTH + TRACK.KERB_WIDTH + 0.03);
       const outer = side * (TRACK.WALL_OFFSET - 0.01);
@@ -493,6 +548,7 @@ export class Track {
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
+    this.kerbMat = kerbMat;
     for (const side of [-1, 1] as const) {
       const inner = TRACK.HALF_WIDTH + 0.015;
       const outer = TRACK.HALF_WIDTH + TRACK.KERB_WIDTH;
@@ -507,6 +563,7 @@ export class Track {
       roughness: 0.62,
       metalness: 0,
     });
+    this.lineMat = lineMat;
     for (const side of [-1, 1] as const) {
       const center = side * (TRACK.HALF_WIDTH - 0.33);
       const ribbon = buildRibbonGeometry(
@@ -534,6 +591,7 @@ export class Track {
       metalness: 0.06,
       side: THREE.DoubleSide,
     });
+    this.barrierMat = barrierMat;
     const barrier = new THREE.Mesh(buildBarrierGeometry(this.samples), barrierMat);
     barrier.name = "barriers";
     barrier.receiveShadow = true;
@@ -736,6 +794,74 @@ export class Track {
     }
     if (best > TRACK.WALL_OFFSET + 3.5) return 0;
     return Math.max(0, ground);
+  }
+
+  /** Pozze e increspature: un'unica mesh trasparente, visibile solo con la pioggia. */
+  private buildPuddles(): void {
+    const rng = mulberry32(7411);
+    const geos: THREE.BufferGeometry[] = [];
+    const count = 44;
+    for (let i = 0; i < count; i++) {
+      const u = (i + rng() * 0.8) / count;
+      const frame = this.frameAtU(u);
+      const lateral = (rng() * 2 - 1) * (TRACK.HALF_WIDTH - 1.7);
+      const width = 1.5 + rng() * 2.1;
+      const length = 2.4 + rng() * 3.8;
+      const geo = new THREE.PlaneGeometry(1, 1);
+      geo.rotateX(-Math.PI / 2);
+      geo.scale(width, 1, length);
+      geo.rotateY(frame.yaw + (rng() - 0.5) * 0.35);
+      const pos = frame.pos.clone().addScaledVector(frame.right, lateral);
+      geo.translate(pos.x, 0.036 + (i % 5) * 0.0008, pos.z);
+      geos.push(geo);
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const geo of geos) geo.dispose();
+    if (!merged) throw new Error("Impossibile unire le pozze del tracciato");
+    merged.computeBoundingSphere();
+
+    this.puddleMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: PUDDLE_VERTEX,
+      fragmentShader: PUDDLE_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.puddleMesh = new THREE.Mesh(merged, this.puddleMat);
+    this.puddleMesh.name = "puddles";
+    this.puddleMesh.renderOrder = 1;
+    this.puddleMesh.visible = false;
+    this.group.add(this.puddleMesh);
+  }
+
+  /** Bagnato: asfalto più scuro e lucido, cordoli/guardrail riflettenti e pozze attive. */
+  setWet(wet: boolean): void {
+    if (this.wet === wet) return;
+    this.wet = wet;
+    const r = this.roadMat;
+    r.color.setHex(wet ? 0x6b7583 : 0xc9ccd4);
+    r.roughness = wet ? 0.28 : 0.92;
+    r.metalness = wet ? 0.12 : 0.02;
+    r.envMapIntensity = wet ? 1.25 : 1;
+
+    this.lineMat.color.setHex(wet ? 0xb8bec6 : 0xe9e5dc);
+    this.lineMat.roughness = wet ? 0.35 : 0.62;
+    this.lineMat.envMapIntensity = wet ? 1.1 : 1;
+
+    this.kerbMat.roughness = wet ? 0.36 : 0.7;
+    this.kerbMat.envMapIntensity = wet ? 1.2 : 1;
+    this.barrierMat.roughness = wet ? 0.44 : 0.68;
+    this.barrierMat.envMapIntensity = wet ? 1.15 : 1;
+    this.gravelMat.color.setHex(wet ? 0x8f8474 : 0xcbbda6);
+    this.puddleMesh.visible = wet;
+  }
+
+  /** Avanza solo l'animazione delle increspature (tempo reale). */
+  update(time: number): void {
+    this.puddleMat.uniforms.uTime.value = time;
   }
 
   dispose(): void {

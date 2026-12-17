@@ -15,6 +15,7 @@ import { Effects } from "./effects";
 import { GameAudio } from "./audio";
 import { COLLISION, interactionGroups, type TrackFrame } from "./track";
 import { clamp, clamp01, damp, lerp, mulberry32, smoothstep } from "./math";
+import { wheelSprayInterval, wheelSprayStrength } from "./weather";
 
 export interface CarInput {
   throttle: number;
@@ -155,6 +156,8 @@ export class Car {
   private impactCounter = 0;
   private skidTimers = [0, 0, 0, 0];
   private skidActivity = [0, 0, 0, 0];
+  private sprayTimers = [0, 0, 0, 0];
+  private rainActive = false;
   private engineSmokeTimer = 0;
   private rng = mulberry32(8123);
   private flippedTime = 0;
@@ -243,6 +246,25 @@ export class Car {
     this.syncVisualFromBody();
     this.updateWheelVisuals(0, EMPTY_INPUT);
     this.updateTelemetry(0, EMPTY_INPUT);
+  }
+
+  // ───────────────────────────── Meteo ─────────────────────────────
+
+  /** Accende fari e pozze di luce: 0 = spenti, 1 = notte piena (pioggia ~0.22). */
+  setHeadlights(level: number): void {
+    const l = clamp01(level);
+    const on = l > 0.01;
+    this.visual.headlightBeams.visible = on;
+    this.visual.headlightBeamMaterial.opacity = l * 0.5;
+    this.visual.lightWhite.emissiveIntensity = on ? lerp(2.6, 4.8, l) : 2.6;
+  }
+
+  /** Con pioggia le ruote a contatto sollevano spruzzi proporzionati a velocità e derapata. */
+  setRain(active: boolean): void {
+    this.rainActive = active;
+    if (!active) {
+      for (let i = 0; i < 4; i++) this.sprayTimers[i] = 0;
+    }
   }
 
   // ───────────────────────────── Fisica ─────────────────────────────
@@ -407,6 +429,24 @@ export class Car {
         }
       } else {
         this.skidTimers[i] = 0;
+      }
+
+      if (this.rainActive) {
+        const speed = Math.abs(forwardSpeed);
+        const interval = inContact && contact ? wheelSprayInterval(speed, intensity) : null;
+        if (interval !== null && contact) {
+          this.sprayTimers[i] += dt;
+          if (this.sprayTimers[i] >= interval) {
+            this.sprayTimers[i] = 0;
+            this.effects.emitSpray(
+              contact,
+              this.tmpV2.set(lin.x, lin.y, lin.z),
+              wheelSprayStrength(speed, intensity),
+            );
+          }
+        } else {
+          this.sprayTimers[i] = 0;
+        }
       }
     }
   }
@@ -1117,6 +1157,7 @@ export class Car {
     for (let i = 0; i < 4; i++) {
       this.skidActivity[i] = 0;
       this.skidTimers[i] = 0;
+      this.sprayTimers[i] = 0;
     }
     this.syncVisualFromBody();
     this.updateWheelVisuals(0.016, EMPTY_INPUT);

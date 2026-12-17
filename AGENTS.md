@@ -47,14 +47,15 @@ src/game/
   ai.ts                     griglia di partenza e pilota automatico delle rivali
   race.ts                   giri di gara, progresso continuo e classifica (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider statici
-  environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri
-  car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri
-  car-model.ts              geometria procedurale auto, pannelli, materiali, ruote, roll-bar
+  track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider, pozze
+  environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
+  weather.ts                tipi/configurazioni meteo e budget pioggia/spruzzi (testata)
+  car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri, spruzzi
+  car-model.ts              geometria procedurale auto, pannelli, materiali, ruote, roll-bar, fari
   deformation.ts            funzione pura di ammaccatura plastica (testata)
   fracture.ts               frammentazione griglie in schegge (testata)
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
-  effects.ts                particelle, lampi, segni di gomma
+  effects.ts                particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, segni di gomma
   audio.ts                  sintesi Web Audio
   camera.ts                 inseguimento, menu, regia slow-motion
   slowmo.ts                 curva temporale del rallentatore (testata)
@@ -71,6 +72,7 @@ tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
 tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
 tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
+tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -197,6 +199,34 @@ docs/screenshots/           screenshot usati nel README (versionati)
   pannelli e le parti originali **non** vanno mai eliminati con `dispose()`.
 - I vetri si frantumano per vicinanza diretta o per propagazione dell'urto
   (soglie in `car.applyLocalImpact`).
+
+### Meteo (sole, notte, pioggia)
+
+- `weather.ts` è la fonte unica di configurazione: `WeatherMode` (`"sun" | "night" | "rain"`),
+  `WEATHER_LOOKS` (cielo, nebbia, luci, fari, lampioni, bagnato, pioggia) e i budget
+  `weatherRainDrops` / `weatherSprayLimit` / `wheelSprayInterval` / `wheelSprayStrength`.
+  Il default è `"sun"` e la scelta è salvata in `otto.weather.v1`.
+- Il meteo è **solo visivo**: non cambiare fisica, aderenza o danni in base a sole/notte/pioggia.
+  `Game.applyWeather()` orchestra `env.setWeather`, `track.setWet`, `effects.setRain`,
+  `car.setHeadlights`, `car.setRain`, `audio.setRain` e `ui.setWeather`; non saltare
+  nessuno di questi passaggi, altrimenti menu e sessione restano incoerenti.
+- `Sole` deve restare identico al tramonto originale (stessi colori, luci, nebbia).
+- `Notte`: niente luci dinamiche extra. I fari delle auto usano materiali emissivi e
+  pozze di luce additive a terra con una texture morbida condivisa (`car-model.ts`);
+  i lampioni fuori dal percorso e le torri usano geometrie istanziate, pozze additive
+  e un unico `Points` di aloni. Il gruppo lampioni è visibile solo di notte, così di giorno non aggiunge
+  draw call. Le mappe d'ambiente PMREM sono generate una volta per meteo e messe in cache.
+- `Pioggia`: `Track.setWet()` scurisce e lucida asfalto/cordoli/guardrail e mostra le pozze
+  (un'unica mesh con increspature); la pioggia è un unico `LineSegments` animato nel vertex
+  shader; gli spruzzi delle ruote sono un unico `Points` con tetto 140 (Prestazioni) /
+  220 (Alta) e partono solo sopra 4,5 m/s. La pioggia visibile è 480 gocce in `Prestazioni`,
+  900 in `Alta`. Non alzare questi numeri senza verificare gli FPS su device modesti.
+- Il velo bagnato sul display è `#weather-veil` (CSS, z-index sotto l'HUD): solo gocce
+  sui bordi e lieve foschia, niente `backdrop-filter`, niente blur e centro libero.
+  Deve restare leggero e non impedire la visione del gioco.
+- `Environment.applyQuality` e `Game.applyQuality` devono continuare a funzionare in
+  qualsiasi meteo: `effects.setRain` viene richiamato per aggiornare i limiti di qualità.
+- `window.__otto.setWeather(mode)` e `DebugState.weather` servono al collaudo.
 
 ### Camera e slow-motion
 
@@ -338,9 +368,9 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 `pickShardsByProximity`), helper di tempo, curva e soglie slow-motion
 (`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo IA
 (`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
-progresso e classifica di gara (`tests/race.test.ts`) e prestazioni per integrità
-(`tests/car-performance.test.ts`). Aggiungete test per ogni nuova funzione pura;
-evitare test che dipendono da WebGL o DOM.
+progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
+(`tests/car-performance.test.ts`) e meteo/budget pioggia e spruzzi (`tests/weather.test.ts`).
+Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
 
@@ -352,6 +382,7 @@ __otto.crash(110, 1, 25, -2.2, 0.968)           // auto lanciata verso il murett
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setQuality("high"); __otto.setQuality("low")
+__otto.setWeather("night")                      // "sun" | "night" | "rain"
 __otto.setSlowMo(false)                         // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                   // forza/disattiva l'interfaccia touch
 ```
@@ -393,6 +424,13 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
     timer, prima auto sugli 8 giri che chiude la gara con overlay e `NUOVA GARA`.
     Auto con integrità ridotta vanno più lentamente (giocatore e rivali); con
     integrità 0% non accelerano più e non recuperano.
+11. Meteo: `SOLE` identico a prima; `NOTTE` con fari accesi su tutte le auto, lampioni
+    fuori dal percorso illuminati e gioco leggibile; `PIOGGIA` con asfalto bagnato,
+    pozze, pioggia visibile, spruzzi dalle ruote in movimento e velo bagnato dietro
+    l'HUD che lascia libero il centro. Il cambio meteo funziona da menu, pausa e in
+    gara, è persistente, non tocca fisica/punteggio e non fa crollare gli FPS né in
+    `Prestazioni` né in `Alta`; su touch il layout di menu/pausa resta utilizzabile
+    anche a 568×320.
 
 ## Convenzioni di stile
 

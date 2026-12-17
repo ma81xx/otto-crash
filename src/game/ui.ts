@@ -1,6 +1,7 @@
 import type { FullscreenState } from "./fullscreen";
 import { RACE_LAPS } from "./race";
 import { clamp01, formatTime, padScore } from "./math";
+import { isWeatherMode, type WeatherMode } from "./weather";
 
 export type QualityLevel = "high" | "low";
 
@@ -9,6 +10,7 @@ export interface UIHandlers {
   onResume: () => void;
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
+  onWeather: (weather: WeatherMode) => void;
   onAudioToggle: () => void;
   onSlowMoToggle: () => void;
   onFullscreen: () => void;
@@ -115,6 +117,7 @@ export class GameUI {
     lastState: string;
   }> = [];
   private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
+  private weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-weather]"));
   private quality: QualityLevel = "low";
   private lastHud: Record<string, string | number> = {};
   private toastTimeout: number | null = null;
@@ -128,6 +131,12 @@ export class GameUI {
       btn.addEventListener("click", () => {
         const q = btn.dataset.quality as QualityLevel;
         handlers.onQuality(q);
+      });
+    }
+    for (const btn of this.weatherButtons) {
+      btn.addEventListener("click", () => {
+        const w = btn.dataset.weather;
+        if (isWeatherMode(w)) handlers.onWeather(w);
       });
     }
     this.menuAudio.addEventListener("click", () => handlers.onAudioToggle());
@@ -257,6 +266,17 @@ export class GameUI {
 
   getQuality(): QualityLevel {
     return this.quality;
+  }
+
+  setWeather(weather: WeatherMode): void {
+    for (const btn of this.weatherButtons) {
+      const active = btn.dataset.weather === weather;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+    this.app.dataset.weather = weather;
+    this.app.classList.toggle("weather-rain", weather === "rain");
+    this.app.classList.toggle("weather-night", weather === "night");
   }
 
   setAudioMuted(muted: boolean): void {

@@ -32,6 +32,8 @@ export class GameAudio {
   private octaveGain!: GainNode;
   private tireGain!: GainNode;
   private windGain!: GainNode;
+  private rainGain: GainNode | null = null;
+  private rainActive = false;
   private noiseBuffer!: AudioBuffer;
   private rng = mulberry32(7331);
 
@@ -156,6 +158,32 @@ export class GameAudio {
     windFilter.connect(this.windGain);
     this.windGain.connect(this.toneFilter);
     windSrc.start();
+
+    // ── Pioggia (solo con meteo piovoso) ──
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = this.noiseBuffer;
+    rainSrc.loop = true;
+    rainSrc.playbackRate.value = 1.37;
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = "bandpass";
+    rainFilter.frequency.value = 2400;
+    rainFilter.Q.value = 0.45;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = this.rainActive ? 0.065 : 0;
+    rainSrc.connect(rainFilter);
+    rainFilter.connect(this.rainGain);
+    this.rainGain.connect(this.toneFilter);
+    rainSrc.start();
+  }
+
+  /** Attiva o spegne il sottofondo di pioggia (sintetizzato, nessun campione). */
+  setRain(active: boolean): void {
+    if (this.rainActive === active) return;
+    this.rainActive = active;
+    if (!this.ctx || !this.rainGain) return;
+    const now = this.ctx.currentTime;
+    this.rainGain.gain.cancelScheduledValues(now);
+    this.rainGain.gain.setTargetAtTime(active ? 0.065 : 0, now, 0.3);
   }
 
   private createNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {

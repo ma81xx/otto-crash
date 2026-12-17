@@ -39,6 +39,7 @@ import {
   shouldDisableAntialias,
 } from "./performance";
 import { clamp, clamp01, formatTime } from "./math";
+import { isWeatherMode, parseWeather, WEATHER_LABELS, WEATHER_LOOKS, type WeatherMode } from "./weather";
 import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 
 const PHYSICS_STEP = 1 / 120;
@@ -50,6 +51,7 @@ const BEST_LAP_KEY = "otto.bestLap.v1";
 const QUALITY_KEY = "otto.quality.v2";
 const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_KEY = "otto.slowmo.v1";
+const WEATHER_KEY = "otto.weather.v1";
 const COLLISION_GAIN = 0.5;
 const RIVAL_COLORS = [0x2f7bff, 0xffb31f, 0x20c997, 0xa259ff, 0xf2f2f2];
 const RIVAL_NAMES = ["BLU", "GIALLA", "VERDE", "VIOLA", "BIANCA"];
@@ -188,6 +190,7 @@ export interface RivalDebugState {
 export interface DebugState {
   state: string;
   quality: QualityLevel;
+  weather: WeatherMode;
   pixelRatio: number;
   slowMoEnabled: boolean;
   speedKmh: number;
@@ -253,6 +256,7 @@ export class Game {
 
   private state: "menu" | "playing" | "paused" | "finished" = "menu";
   private quality: QualityLevel = "low";
+  private weather: WeatherMode = "sun";
   private audioMuted = false;
   private slowMoEnabled = true;
   private lowResScale = 1;
@@ -344,6 +348,7 @@ export class Game {
       onResume: () => this.resumeGame(),
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
+      onWeather: (w) => this.applyWeather(w),
       onAudioToggle: () => this.toggleAudio(),
       onSlowMoToggle: () => this.toggleSlowMo(),
       onFullscreen: () => {
@@ -359,6 +364,7 @@ export class Game {
     this.ui.setAudioMuted(this.audioMuted);
     this.ui.setSlowMoEnabled(this.slowMoEnabled);
     this.audio.setMuted(this.audioMuted);
+    this.applyWeather(this.weather, true);
     this.ui.setLoadingSub("CALIBRAZIONE DELLA REGIA…");
 
     this.fullscreen.attach();
@@ -440,6 +446,7 @@ export class Game {
       const slowmo = localStorage.getItem(SLOWMO_KEY);
       if (slowmo === "0") this.slowMoEnabled = false;
       else if (slowmo === "1") this.slowMoEnabled = true;
+      this.weather = parseWeather(localStorage.getItem(WEATHER_KEY));
       const best = Number(localStorage.getItem(BEST_LAP_KEY));
       if (Number.isFinite(best) && best > 4 && best < 600) this.progress.bestLap = best;
     } catch {
@@ -467,8 +474,28 @@ export class Game {
     this.env.applyQuality(quality === "high", this.renderer);
     // Prestazioni: meno detriti rigidi attivi (fisica e draw call più leggere).
     this.debris.setLimits(quality === "high" ? 88 : 54, quality === "high" ? 132 : 84);
+    this.effects.setRain(this.weather === "rain", quality === "high");
     this.buildComposer();
     this.resize();
+  }
+
+  private applyWeather(weather: WeatherMode, initial = false): void {
+    if (!isWeatherMode(weather)) return;
+    this.weather = weather;
+    const look = WEATHER_LOOKS[weather];
+    this.env.setWeather(weather);
+    this.track.setWet(look.wet);
+    this.effects.setRain(look.rain, this.quality === "high");
+    for (const car of this.cars) {
+      car.setHeadlights(look.headlights);
+      car.setRain(look.rain);
+    }
+    this.audio.setRain(look.rain);
+    this.ui.setWeather(weather);
+    if (!initial) {
+      this.saveSetting(WEATHER_KEY, weather);
+      if (this.state === "playing") this.ui.showToast(`METEO · ${WEATHER_LABELS[weather]}`, 1400);
+    }
   }
 
   private buildComposer(): void {
@@ -953,6 +980,8 @@ export class Game {
 
     const focus = this.car.position(this.tmpV3);
     this.env.update(this.elapsedReal, this.camera, focus);
+    this.track.update(this.elapsedReal);
+    if (this.state !== "paused") this.effects.updateRain(this.elapsedReal, this.camera);
     this.render();
   };
 
@@ -1407,6 +1436,7 @@ export class Game {
     return {
       state: this.state,
       quality: this.quality,
+      weather: this.weather,
       pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
       slowMoEnabled: this.slowMoEnabled,
       speedKmh: Number(t.speedKmh.toFixed(1)),
@@ -1464,6 +1494,7 @@ export class Game {
       },
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
+      setWeather: (weather: WeatherMode) => this.applyWeather(weather),
       setSlowMo: (enabled: boolean) => this.setSlowMoEnabled(enabled),
       setTouchControls: (enabled: boolean) => this.applyTouchMode(enabled),
       game: this,

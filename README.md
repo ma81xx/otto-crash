@@ -1,6 +1,6 @@
 # OTTO — Crash Circuit
 
-Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso** e un crash derby di **8 giri** contro cinque rivali guidate dall'IA, con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
+Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso**, un crash derby di **8 giri** contro cinque rivali guidate dall'IA e **tre condizioni meteo** (sole, notte, pioggia), con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
 
 ![Stack](https://img.shields.io/badge/Three.js-0.187-black) ![Fisica](https://img.shields.io/badge/Rapier3D-0.21-orange) ![Build](https://img.shields.io/badge/Vite-8-blue)
 
@@ -39,6 +39,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Pausa / riprendi | `P` o `Esc` | `PAUSA` / `RIPRENDI` |
 | Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
 | Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
+| Scegliere il meteo | pulsanti `METEO`: `SOLE`, `NOTTE`, `PIOGGIA` in menu o pausa | stessi pulsanti in menu o pausa |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 | Nuova gara (a fine gara) | `Invio` o `NUOVA GARA` | tocca `NUOVA GARA` |
@@ -48,6 +49,8 @@ I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. S
 ## Cosa c'è nel gioco
 
 - **Circuito ad otto** generato proceduralmente: anello a lemniscata piatto con **incrocio centrale a raso**, barriere e cordoli aperti sull'incrocio, asfalto di raccordo, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
+- **Meteo selezionabile** da menu e pausa (`otto.weather.v1`, default `SOLE`). **Sole** è il tramonto originale; **Notte** aggiunge cielo stellato, luce lunare, fari accesi su tutte le auto con pozze di luce sull'asfalto, lampioni fuori dal percorso e torri faro illuminate; **Pioggia** schiarisce il cielo in una foschia fredda, bagna asfalto, cordoli e guardrail (riflessi, pozze con increspature), fa cadere una pioggia animata in GPU, solleva spruzzi dalle ruote in movimento e aggiunge un velo bagnato ai bordi dello schermo dietro l'HUD, senza blur né oscuramento del centro. Anche il sottofondo audio della pioggia è sintetizzato.
+  - Per non pesare sulle prestazioni non ci sono luci dinamiche extra: fari, lampioni e torri usano materiali emissivi, aloni additivi e mesh istanziate; la pioggia è un unico `LineSegments` animato nel vertex shader (480 gocce in `Prestazioni`, 900 in `Alta`) e gli spruzzi hanno un tetto di 140/220 particelle. Il velo bagnato è un overlay CSS statico senza `backdrop-filter`.
 - **Crash derby su 8 giri**: cinque auto rivali con fisica completa e colori distinti girano in autonomia seguendo traiettorie, curvatura e recupero automatico. Giocatore e rivali partono insieme da una **griglia a due colonne**; le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore. Sopra ogni rivale compaiono **posizione in gara** e una **piccola barra di integrità**; la classifica live è nel timer (`POS x/6`). Con integrità ridotta calano potenza e velocità massima (circa il 77% a metà integrità) e anche le rivali rallentano i propri obiettivi di velocità; quando l'integrità scende a zero l'auto è distrutta: motore spento e freni bloccati, non può più guidare né essere recuperata. La gara termina quando la prima auto completa gli **8 giri**, con schermata di risultato e pulsante **NUOVA GARA**.
 - **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo. Le rivali usano la stessa geometria con verniciature diverse.
 - **Guida**: fisica Rapier a 120 Hz, trazione integrale a prevalenza posteriore, sospensioni a ray-cast, freno a mano che riduce l'aderenza posteriore, deportanza e resistenza aerodinamica, limitatore di velocità, danni al motore che riducono la potenza e fumano. L'acceleratore risponde subito (circa il 97% in 100 ms, sia da tastiera sia da touch).
@@ -84,13 +87,14 @@ src/game/
   race.ts                  tracker giri, progresso continuo e classifica di gara
   fullscreen.ts            Fullscreen API, stato schermo intero/PWA standalone
   track.ts                 circuito ad otto, incrocio a raso, barriere, gantry
-  environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri
-  car.ts                   fisica auto, telemetria, danni, distacco, frattura vetri
-  car-model.ts             geometria procedurale auto, pannelli, materiali, ruote
+  environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri, meteo notturno
+  weather.ts               tipi e configurazioni meteo, budget pioggia/spruzzi (puro, testato)
+  car.ts                   fisica auto, telemetria, danni, distacco, frattura vetri, spruzzi
+  car-model.ts             geometria procedurale auto, pannelli, materiali, ruote, fari
   deformation.ts           funzione pura di ammaccatura plastica
   fracture.ts              frammentazione griglie in schegge
   debris.ts                pool di detriti rigidi con limiti e scadenze
-  effects.ts               particelle (scintille/fumo), lampi, segni di gomma
+  effects.ts               particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, gomme
   audio.ts                 sintesi Web Audio
   camera.ts                inseguimento, menu, regia slow-motion
   slowmo.ts                curva temporale del rallentatore
@@ -106,6 +110,7 @@ tests/slowmo.test.ts       test unitari su soglie del rallentatore
 tests/performance.test.ts  test unitari su risoluzione adattiva e device modesti
 tests/race.test.ts         test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
+tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 ```
 
 ## Note tecniche
@@ -118,6 +123,7 @@ tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 - La qualità `Prestazioni` usa una risoluzione dinamica: parte a `0.65×` su ≤4 core/3 GB, `0.8×` su ≤6 core/4 GB e `0.85×` su touch, scende di 0.1× se gli FPS restano sotto 42 per 2 s e risale di 0.1× se restano sopra 56 per 5 s (minimo 0.6×). Le auto uniscono le parti statiche per materiale e i cerchi in un'unica mesh, mantenendo separati solo pannelli deformabili, parti staccabili e vetri; su touch HUD e pulsanti evitano il blur di sfondo e l'HUD si aggiorna a 20 Hz.
 - I contatti vengono letti da `EventQueue` di Rapier e i punti d'impatto dai manifold; il punto viene congelato nello spazio locale dell'auto al momento dell'urto, così il danno resta coerente anche se il telaio si muove prima della fine della raffica.
 - I detriti hanno un tetto massimo (88 schegge di vetro, 132 corpi totali) e scadenze automatiche per evitare accumuli di memoria.
+- Il meteo è puramente visivo (la fisica non cambia): `weather.ts` definisce le configurazioni di cielo, luci e materiali; `Environment.setWeather()` aggiorna cielo, nebbia, luci e mappe d'ambiente in cache; `Track.setWet()` regola asfalto, cordoli, guardrail e pozze; `Car.setHeadlights()`/`setRain()` gestiscono fari e spruzzi. Le mappe d'ambiente PMREM vengono generate una sola volta per condizione e riutilizzate.
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
 - Il gioco supporta tastiera su desktop e comandi touch multi-dito su smartphone Android in orizzontale. L'interfaccia touch usa Pointer Events, `env(safe-area-inset-*)` e viewport dinamica, con HUD compatta e pulsanti separati per non coprire la guida. L'indicatore unico contagiri/velocità/marcia è in alto al centro su touch e in basso a sinistra su desktop; i pulsanti sterzo, GAS e FRENO sono più larghi per essere comodi con i pollici.
 - La PWA usa `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`, icone 192/512 e maskable) e `public/sw.js`. Il service worker viene registrato solo nella build di produzione: precarica `index.html`, `fonts.css`, bundle con hash, font e icone; poi serve le navigazioni con rete-first e gli asset con cache-first. Le risposte ricostruite da testo rimuovono gli header di compressione originali per evitare pagine vuote offline.
@@ -132,6 +138,7 @@ __otto.state()                               // stato completo, incluso rivals[]
 __otto.crash(110, 1, 25, -2.2, 0.968)        // lancia l'auto verso il muretto destro
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
+__otto.setWeather("night")                   // "sun" | "night" | "rain"
 __otto.setSlowMo(false)                      // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                // forza/disattiva l'interfaccia touch
 ```

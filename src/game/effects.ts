@@ -1,5 +1,38 @@
 import * as THREE from "three";
 import { clamp01, hash01, mulberry32 } from "./math";
+import { weatherRainDrops, weatherSprayLimit } from "./weather";
+
+const RAIN_VERTEX = /* glsl */ `
+  attribute float aSeed;
+  attribute float aEnd;
+  uniform float uTime;
+  uniform float uOpacity;
+  varying float vAlpha;
+  void main() {
+    float speed = 17.0 + aSeed * 11.0;
+    float fall = mod(position.y - uTime * speed, 20.0);
+    float len = 0.5 + aSeed * 0.6;
+    vec3 p = vec3(position.x - fall * 0.12, fall - 4.0, position.z);
+    if (aEnd > 0.5) {
+      p.y += len;
+      p.x += len * 0.12;
+    }
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    float dist = -mv.z;
+    float fade = smoothstep(0.25, 1.6, dist) * (1.0 - smoothstep(18.0, 28.0, dist));
+    vAlpha = uOpacity * fade * (aEnd > 0.5 ? 0.15 : 1.0);
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const RAIN_FRAGMENT = /* glsl */ `
+  precision highp float;
+  varying float vAlpha;
+  uniform vec3 uColor;
+  void main() {
+    gl_FragColor = vec4(uColor, vAlpha);
+  }
+`;
 
 const POINT_VERTEX = /* glsl */ `
   attribute float aSize;
@@ -81,6 +114,25 @@ interface Smoke {
   drag: number;
 }
 
+interface Spray {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  size0: number;
+  size1: number;
+  alpha: number;
+  r: number;
+  g: number;
+  b: number;
+  drag: number;
+  gravity: number;
+}
+
 interface Flash {
   light: THREE.PointLight;
   life: number;
@@ -90,13 +142,18 @@ interface Flash {
 
 const MAX_SPARKS = 560;
 const MAX_SMOKE = 180;
+const MAX_SPRAY = 240;
+const MAX_RAIN = 900;
 const MAX_SKID_QUADS = 1100;
 
 export class Effects {
   readonly group = new THREE.Group();
   private sparks: Spark[] = [];
   private smokes: Smoke[] = [];
+  private spray: Spray[] = [];
   private flashes: Flash[] = [];
+  private rainActive = false;
+  private sprayLimit = weatherSprayLimit(false);
 
   private sparkGeo = new THREE.BufferGeometry();
   private sparkPos = new Float32Array(MAX_SPARKS * 3);
@@ -114,6 +171,18 @@ export class Effects {
 
   private sparkMat: THREE.ShaderMaterial;
   private smokeMat: THREE.ShaderMaterial;
+
+  private sprayGeo = new THREE.BufferGeometry();
+  private sprayPos = new Float32Array(MAX_SPRAY * 3);
+  private sprayCol = new Float32Array(MAX_SPRAY * 3);
+  private spraySize = new Float32Array(MAX_SPRAY);
+  private sprayAlpha = new Float32Array(MAX_SPRAY);
+  private sprayPoints!: THREE.Points;
+  private sprayMat: THREE.ShaderMaterial;
+
+  private rainGeo = new THREE.BufferGeometry();
+  private rainPoints!: THREE.LineSegments;
+  private rainMat: THREE.ShaderMaterial;
 
   // Skid marks
   private skidGeo = new THREE.BufferGeometry();
@@ -133,6 +202,8 @@ export class Effects {
 
   private sparkRng = mulberry32(5519);
   private smokeRng = mulberry32(9931);
+  private sprayRng = mulberry32(4421);
+  private rainRng = mulberry32(3191);
 
   constructor(scene: THREE.Scene) {
     this.group.name = "effects";
@@ -173,6 +244,66 @@ export class Effects {
     this.smokePoints.renderOrder = 7;
     this.group.add(this.smokePoints);
 
+    // Spruzzi d'acqua sollevati dalle ruote (solo con pioggia)
+    this.sprayMat = new THREE.ShaderMaterial({
+      uniforms: { uScale: { value: 1000 } },
+      vertexShader: POINT_VERTEX,
+      fragmentShader: SMOKE_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+    });
+    this.sprayGeo.setAttribute("position", new THREE.BufferAttribute(this.sprayPos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.sprayGeo.setAttribute("aColor", new THREE.BufferAttribute(this.sprayCol, 3).setUsage(THREE.DynamicDrawUsage));
+    this.sprayGeo.setAttribute("aSize", new THREE.BufferAttribute(this.spraySize, 1).setUsage(THREE.DynamicDrawUsage));
+    this.sprayGeo.setAttribute("aAlpha", new THREE.BufferAttribute(this.sprayAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+    this.sprayPoints = new THREE.Points(this.sprayGeo, this.sprayMat);
+    this.sprayPoints.frustumCulled = false;
+    this.sprayPoints.renderOrder = 6;
+    this.group.add(this.sprayPoints);
+    this.clearSprayBuffers();
+
+    // Pioggia: segmenti animati interamente nel vertex shader, un solo draw call.
+    const rainPos = new Float32Array(MAX_RAIN * 2 * 3);
+    const rainSeed = new Float32Array(MAX_RAIN * 2);
+    const rainEnd = new Float32Array(MAX_RAIN * 2);
+    for (let i = 0; i < MAX_RAIN; i++) {
+      const x = (this.rainRng() * 2 - 1) * 19;
+      const y = this.rainRng() * 20;
+      const z = (this.rainRng() * 2 - 1) * 19;
+      const seed = this.rainRng();
+      for (let k = 0; k < 2; k++) {
+        const v = i * 2 + k;
+        rainPos[v * 3] = x;
+        rainPos[v * 3 + 1] = y;
+        rainPos[v * 3 + 2] = z;
+        rainSeed[v] = seed;
+        rainEnd[v] = k;
+      }
+    }
+    this.rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPos, 3));
+    this.rainGeo.setAttribute("aSeed", new THREE.BufferAttribute(rainSeed, 1));
+    this.rainGeo.setAttribute("aEnd", new THREE.BufferAttribute(rainEnd, 1));
+    this.rainGeo.setDrawRange(0, weatherRainDrops(false) * 2);
+    this.rainMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0.56 },
+        uColor: { value: new THREE.Color(0.72, 0.82, 0.95) },
+      },
+      vertexShader: RAIN_VERTEX,
+      fragmentShader: RAIN_FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      fog: false,
+    });
+    this.rainPoints = new THREE.LineSegments(this.rainGeo, this.rainMat);
+    this.rainPoints.frustumCulled = false;
+    this.rainPoints.visible = false;
+    this.rainPoints.renderOrder = 5;
+    this.group.add(this.rainPoints);
+
     // Skid marks
     this.skidGeo.setAttribute("position", new THREE.BufferAttribute(this.skidPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.skidGeo.setDrawRange(0, 0);
@@ -202,6 +333,71 @@ export class Effects {
       this.group.add(light);
       this.flashes.push({ light, life: 0, maxLife: 0.3, intensity: 0 });
     }
+  }
+
+  // ───────────────────────────── Meteo: pioggia e spruzzi ─────────────────────────────
+
+  /** Attiva/disattiva pioggia e spruzzi; la qualità regola densità e limiti. */
+  setRain(active: boolean, high: boolean): void {
+    this.rainActive = active;
+    this.rainPoints.visible = active;
+    this.rainGeo.setDrawRange(0, weatherRainDrops(high) * 2);
+    this.rainMat.uniforms.uOpacity.value = high ? 0.7 : 0.62;
+    this.sprayLimit = weatherSprayLimit(high);
+    if (!active) {
+      this.spray.length = 0;
+      this.clearSprayBuffers();
+    }
+  }
+
+  private clearSprayBuffers(): void {
+    this.sprayAlpha.fill(0);
+    this.spraySize.fill(0);
+    for (let i = 0; i < MAX_SPRAY; i++) {
+      this.sprayPos[i * 3 + 1] = -1000;
+    }
+    this.sprayGeo.attributes.aAlpha.needsUpdate = true;
+    this.sprayGeo.attributes.aSize.needsUpdate = true;
+    this.sprayGeo.attributes.position.needsUpdate = true;
+  }
+
+  /** Spruzzo d'acqua da una ruota bagnata. intensity 0..1. */
+  emitSpray(point: THREE.Vector3, velocity: THREE.Vector3, intensity = 0.5, count = 1): void {
+    const s = clamp01(intensity);
+    for (let i = 0; i < count; i++) {
+      if (this.spray.length >= this.sprayLimit) this.spray.shift();
+      const r = this.sprayRng;
+      const life = 0.32 + r() * 0.36;
+      const shade = 0.72 + r() * 0.16;
+      const scale = 0.75 + s * 0.5;
+      this.spray.push({
+        x: point.x + (r() - 0.5) * 0.28,
+        y: point.y + 0.06 + r() * 0.14,
+        z: point.z + (r() - 0.5) * 0.28,
+        // Eredita quasi tutta la velocità dell'auto (scia nel risucchio): lo spruzzo
+        // resta visibile attorno alle ruote invece di sparire subito dietro la camera.
+        vx: velocity.x * 0.88 + (r() - 0.5) * 2.2,
+        vy: 1.0 + r() * 1.6 + s * 1.1,
+        vz: velocity.z * 0.88 + (r() - 0.5) * 2.2,
+        life,
+        maxLife: life,
+        size0: (0.18 + r() * 0.14) * scale,
+        size1: (0.7 + r() * 0.45) * scale,
+        alpha: (0.18 + s * 0.2) * (0.75 + r() * 0.45),
+        r: shade * 0.88,
+        g: shade * 0.95,
+        b: shade,
+        drag: 0.995,
+        gravity: -3.2,
+      });
+    }
+  }
+
+  /** Aggiorna tempo e posizione della pioggia: il volume segue la telecamera. */
+  updateRain(time: number, camera: THREE.Camera): void {
+    if (!this.rainActive) return;
+    this.rainMat.uniforms.uTime.value = time;
+    this.rainPoints.position.copy(camera.position);
   }
 
   // ───────────────────────────── Scintille ─────────────────────────────
@@ -410,6 +606,8 @@ export class Effects {
   clearParticles(): void {
     this.sparks.length = 0;
     this.smokes.length = 0;
+    this.spray.length = 0;
+    this.clearSprayBuffers();
     for (const f of this.flashes) {
       f.life = 0;
       f.light.intensity = 0;
@@ -422,6 +620,7 @@ export class Effects {
     const scale = viewportHeight / (2 * Math.tan(fovRad / 2));
     this.sparkMat.uniforms.uScale.value = scale;
     this.smokeMat.uniforms.uScale.value = scale * 1.15;
+    this.sprayMat.uniforms.uScale.value = scale * 1.1;
 
     // Scintille
     const sp = this.sparks;
@@ -511,6 +710,51 @@ export class Effects {
     (smokeAttrs.aColor as THREE.BufferAttribute).needsUpdate = true;
     (smokeAttrs.aSize as THREE.BufferAttribute).needsUpdate = true;
     (smokeAttrs.aAlpha as THREE.BufferAttribute).needsUpdate = true;
+
+    // Spruzzi d'acqua
+    const sw = this.spray;
+    for (let i = sw.length - 1; i >= 0; i--) {
+      const s = sw[i];
+      s.life -= dtSim;
+      if (s.life <= 0) {
+        sw.splice(i, 1);
+        continue;
+      }
+      s.vy += s.gravity * dtSim;
+      const d = Math.pow(s.drag, dtSim * 60);
+      s.vx *= d;
+      s.vy *= d;
+      s.vz *= d;
+      s.x += s.vx * dtSim;
+      s.y += s.vy * dtSim;
+      s.z += s.vz * dtSim;
+    }
+    for (let i = 0; i < MAX_SPRAY; i++) {
+      const p = i * 3;
+      if (i < sw.length) {
+        const s = sw[i];
+        const t = 1 - s.life / s.maxLife;
+        const fadeIn = clamp01(t / 0.1);
+        const fadeOut = 1 - clamp01((t - 0.32) / 0.68);
+        this.sprayPos[p] = s.x;
+        this.sprayPos[p + 1] = s.y;
+        this.sprayPos[p + 2] = s.z;
+        this.sprayCol[p] = s.r;
+        this.sprayCol[p + 1] = s.g;
+        this.sprayCol[p + 2] = s.b;
+        this.spraySize[i] = s.size0 + (s.size1 - s.size0) * Math.pow(t, 0.62);
+        this.sprayAlpha[i] = s.alpha * fadeIn * fadeOut;
+      } else {
+        this.sprayAlpha[i] = 0;
+        this.spraySize[i] = 0;
+        this.sprayPos[p + 1] = -1000;
+      }
+    }
+    const sprayAttrs = this.sprayGeo.attributes;
+    (sprayAttrs.position as THREE.BufferAttribute).needsUpdate = true;
+    (sprayAttrs.aColor as THREE.BufferAttribute).needsUpdate = true;
+    (sprayAttrs.aSize as THREE.BufferAttribute).needsUpdate = true;
+    (sprayAttrs.aAlpha as THREE.BufferAttribute).needsUpdate = true;
 
     // Lampioni d'impatto
     for (const f of this.flashes) {

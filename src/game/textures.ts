@@ -199,6 +199,32 @@ export function createNumberTexture(number: number): THREE.CanvasTexture {
   return tex;
 }
 
+/** Alone di luce calda proiettato a terra da lampioni e torri faro (additivo). */
+export function createLightPoolTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const [canvas, ctx] = createCanvas(size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  // Il gradiente si annulla a metà raggio: su una mesh mappata 0..1 il bordo
+  // della texture è nero, quindi la pozza di luce non viene mai tagliata di netto.
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.16, "rgba(255,244,224,0.74)");
+  g.addColorStop(0.32, "rgba(255,226,185,0.26)");
+  g.addColorStop(0.47, "rgba(255,214,160,0.03)");
+  g.addColorStop(0.5, "rgba(255,206,150,0)");
+  g.addColorStop(1, "rgba(255,206,150,0)");
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 2;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createSparkleTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(64, 64);
   const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);

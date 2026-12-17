@@ -28,6 +28,9 @@
       <canvas id="game" aria-label="Circuito di guida OTTO"></canvas>
 
       <div class="screen-vignette" aria-hidden="true"></div>
+      <div id="weather-veil" class="weather-veil" aria-hidden="true">
+        <span class="weather-veil-drops"></span>
+      </div>
       <div class="cinema-bars" aria-hidden="true">
         <i class="bar bar-top"></i>
         <i class="bar bar-bottom"></i>
@@ -192,8 +195,8 @@
           </h1>
 
           <p class="menu-lede">
-            Una supercar, un circuito ad otto sospeso nel tramonto e nessuna curva al sicuro.
-            Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
+            Una supercar, un circuito ad otto e nessuna curva al sicuro, dal tramonto alla notte sotto la
+            pioggia. Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
           </p>
 
           <ul class="feature-row" aria-label="Caratteristiche">
@@ -209,6 +212,12 @@
               <span class="btn-meta touch-only">Tocca per partire</span>
             </button>
             <div class="menu-options">
+              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+                <span class="seg-label">METEO</span>
+                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+              </div>
               <div class="segmented" role="group" aria-label="Qualità grafica">
                 <span class="seg-label">GRAFICA</span>
                 <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
@@ -263,6 +272,12 @@
             <button id="restart-btn" type="button" class="btn btn-ghost">RIPARA E RICOMINCIA</button>
           </div>
           <div class="pause-options">
+            <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+              <span class="seg-label">METEO</span>
+              <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+              <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+              <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+            </div>
             <div class="segmented" role="group" aria-label="Qualità grafica">
               <span class="seg-label">GRAFICA</span>
               <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
