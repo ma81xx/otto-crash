@@ -132,6 +132,10 @@ kbd {
   pointer-events: none !important;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 .touch-only {
   display: none !important;
 }
@@ -870,6 +874,35 @@ kbd {
   opacity: 0.45;
 }
 
+.fullscreen-icon,
+.install-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.fullscreen-icon {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5'/%3E%3C/svg%3E");
+}
+
+.chip-btn.is-active .fullscreen-icon {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5'/%3E%3C/svg%3E");
+}
+
+.install-icon {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v11m0 0 4-4m-4 4-4-4M4 17v3h16v-3'/%3E%3C/svg%3E");
+}
+
 /* ─────────────────────────── Overlays ─────────────────────────── */
 
 .overlay {
@@ -892,6 +925,26 @@ kbd {
   background:
     linear-gradient(90deg, rgba(6, 8, 13, 0.95) 0%, rgba(6, 8, 13, 0.86) 23%, rgba(6, 8, 13, 0.5) 41%, rgba(6, 8, 13, 0.1) 56%, rgba(6, 8, 13, 0) 70%, rgba(6, 8, 13, 0.1) 100%),
     linear-gradient(0deg, rgba(6, 8, 13, 0.68) 0%, transparent 24%, transparent 86%, rgba(6, 8, 13, 0.38) 100%);
+}
+
+.menu-utility {
+  position: absolute;
+  top: calc(clamp(18px, 3vh, 32px) + env(safe-area-inset-top, 0px));
+  right: calc(clamp(20px, 4vw, 56px) + env(safe-area-inset-right, 0px));
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 40px);
+  pointer-events: none;
+}
+
+.menu-utility .chip-btn {
+  pointer-events: auto;
+  background: rgba(9, 11, 17, 0.62);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 
 .menu-content {
@@ -1797,6 +1850,19 @@ kbd {
     background:
       linear-gradient(90deg, rgba(6, 8, 13, 0.96) 0%, rgba(6, 8, 13, 0.88) 34%, rgba(6, 8, 13, 0.45) 62%, rgba(6, 8, 13, 0.12) 100%),
       linear-gradient(0deg, rgba(6, 8, 13, 0.65) 0%, transparent 30%);
+  }
+
+  .app.is-touch .menu-utility {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    right: calc(20px + env(safe-area-inset-right, 0px));
+    gap: 6px;
+  }
+
+  .app.is-touch .menu-utility .chip-btn {
+    height: 30px;
+    padding: 0 9px;
+    gap: 6px;
+    font-size: 13px;
   }
 
   .app.is-touch .menu-content {

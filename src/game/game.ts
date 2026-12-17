@@ -20,8 +20,10 @@ import { GameAudio } from "./audio";
 import { CameraDirector, type CameraContext, type ShotInfo } from "./camera";
 import { InputController } from "./input";
 import { prefersTouchControls, TouchControls } from "./touch";
+import { FullscreenController } from "./fullscreen";
 import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
 import { clamp, clamp01, formatTime } from "./math";
+import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 
 const PHYSICS_STEP = 1 / 120;
 const FIXED_STEP_MAX = 8;
@@ -177,6 +179,8 @@ export class Game {
   private input = new InputController();
   private touch!: TouchControls;
   private touchMode = false;
+  private fullscreen = new FullscreenController((state) => this.ui.setFullscreenState(state));
+  private stopInstallListener: (() => void) | null = null;
   private ui!: GameUI;
   private spawnFrame!: TrackFrame;
 
@@ -256,11 +260,22 @@ export class Game {
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
       onAudioToggle: () => this.toggleAudio(),
+      onFullscreen: () => {
+        void this.fullscreen.toggle();
+      },
+      onInstall: () => {
+        void promptInstall();
+      },
     });
     this.ui.setQuality(this.quality);
     this.ui.setAudioMuted(this.audioMuted);
     this.audio.setMuted(this.audioMuted);
     this.ui.setLoadingSub("CALIBRAZIONE DELLA REGIA…");
+
+    this.fullscreen.attach();
+    this.fullscreen.sync();
+    this.stopInstallListener = onInstallAvailabilityChange((available) => this.ui.setInstallAvailable(available));
+    this.ui.setInstallAvailable(canInstall());
 
     this.touch = new TouchControls({
       onDrive: (state) => this.input.setTouchState(state),
@@ -390,6 +405,11 @@ export class Game {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     if (e.repeat) return;
+    if (e.code === "KeyF") {
+      e.preventDefault();
+      void this.fullscreen.toggle();
+      return;
+    }
     if (e.code === "Enter") {
       if (this.state === "menu") {
         e.preventDefault();
@@ -1061,6 +1081,9 @@ export class Game {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("resize", this.onResize);
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.stopInstallListener?.();
+    this.stopInstallListener = null;
+    this.fullscreen.detach();
     this.touch.dispose();
     this.input.detach();
     this.composer?.dispose();

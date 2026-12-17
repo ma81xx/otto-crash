@@ -24,6 +24,8 @@ yarn test         # test unitari (Vitest)
 
 Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera, oppure su smartphone Android in orizzontale con i comandi touch. La prima volta scegli **Alta** o **Prestazioni** nel menu; la scelta viene ricordata. Su smartphone **Prestazioni** è consigliata per privilegiare la fluidità.
 
+OTTO è anche una **PWA installabile**: quando il browser lo consente compare **INSTALLA APP** nel menu; in alternativa usa l’installazione dalla barra del browser. Avviata come app parte in schermo intero, in orizzontale, e dopo il primo caricamento funziona anche **offline**. Le funzioni PWA richiedono HTTPS (oppure `localhost`).
+
 ## Comandi
 
 | Azione | Tastiera | Touch (Android) |
@@ -35,6 +37,7 @@ Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera, 
 | Cambiare telecamera | `C` (Inseguimento → Ravvicinata → Panoramica) | `CAMERA` |
 | Recuperare l'auto in pista | `R` | `RECUPERA` |
 | Pausa / riprendi | `P` o `Esc` | `PAUSA` / `RIPRENDI` |
+| Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 
@@ -59,16 +62,19 @@ I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. S
   - letterbox, didascalia con velocità dell'urto e nome della regia, aberrazione cromatica e vignettatura nel post-processing.
 - **Audio interamente sintetizzato** con Web Audio: motore (armoniche + filtro + distorsione), vento, stridio pneumatici, impatti, vetri, detriti e transizioni del rallentatore.
 - **Due profili grafici**: `Alta` (ombre, bloom, post-processing, DPR fino a 1.75 con budget di pixel) e `Prestazioni` (niente post-processing, risoluzione ridotta, ombre disattivate).
+- **PWA e schermo intero**: manifest installabile con icone normali e maskable, service worker con precache dei bundle e avvio offline, prompt di installazione nativo, modalità fullscreen/standalone e pulsante o tasto `F` per lo schermo intero nel browser.
 
 ## Struttura del progetto
 
 ```text
 index.html                 UI: menu, HUD, pausa, didascalie
-src/main.ts                bootstrap: init Rapier, font, avvio Game
+src/main.ts                bootstrap: init Rapier, font, avvio Game, registrazione PWA
+src/pwa.ts                 service worker, prompt di installazione, stato app installabile
 src/styles.css             interfaccia e HUD
-public/                    font locali (Barlow Condensed, Inter), favicon
+public/                    font locali, favicon, manifest.webmanifest, sw.js, icons/
 src/game/
   game.ts                  loop a passo fisso, contatti, punteggio, giri, regia UI
+  fullscreen.ts            Fullscreen API, stato schermo intero/PWA standalone
   track.ts                 circuito ad otto, collisioni, barriere, ponte, gantry
   environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri
   car.ts                   fisica auto, telemetria, danni, distacco, frattura vetri
@@ -96,6 +102,8 @@ tests/input.test.ts        test unitari su comandi touch e smorzamento assi
 - I detriti hanno un tetto massimo (88 schegge di vetro, 132 corpi totali) e scadenze automatiche per evitare accumuli di memoria.
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
 - Il gioco supporta tastiera su desktop e comandi touch multi-dito su smartphone Android in orizzontale. L'interfaccia touch usa Pointer Events, `env(safe-area-inset-*)` e viewport dinamica, con HUD compatta e pulsanti separati per non coprire la guida.
+- La PWA usa `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`, icone 192/512 e maskable) e `public/sw.js`. Il service worker viene registrato solo nella build di produzione: precarica `index.html`, `fonts.css`, bundle con hash, font e icone; poi serve le navigazioni con rete-first e gli asset con cache-first. Le risposte ricostruite da testo rimuovono gli header di compressione originali per evitare pagine vuote offline.
+- Lo schermo intero usa la Fullscreen API (con fallback webkit); se il gioco è già avviato come PWA installata in modalità fullscreen/standalone il pulsante viene nascosto e non serve richiederlo. Il tasto `F` e i pulsanti in menu/pausa funzionano anche per uscire.
 
 ## API di collaudo
 

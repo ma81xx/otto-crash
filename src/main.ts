@@ -1,5 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import { Game } from "./game/game";
+import { registerServiceWorker } from "./pwa";
 
 async function boot(): Promise<void> {
   const loadingSub = document.getElementById("loading-sub");
@@ -30,4 +31,5 @@ async function boot(): Promise<void> {
   }
 }
 
+registerServiceWorker();
 void boot();

@@ -8,12 +8,18 @@
     />
     <meta name="theme-color" content="#0b0d14" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="OTTO" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OTTO" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
       content="OTTO — guida una supercar su un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
     />
     <title>OTTO — Crash Circuit</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="stylesheet" href="/fonts.css" />
     <link rel="stylesheet" href="./src/styles.css" />
   </head>
@@ -165,6 +171,24 @@
 
       <!-- ───────────── Menu principale ───────────── -->
       <div id="menu" class="overlay menu-overlay">
+        <div class="menu-utility" aria-label="App e schermo">
+          <button id="install-btn" type="button" class="chip-btn menu-utility-btn" hidden>
+            <span class="install-icon" aria-hidden="true"></span>
+            <span class="chip-label">INSTALLA APP</span>
+          </button>
+          <button
+            id="menu-fullscreen-btn"
+            type="button"
+            class="chip-btn menu-utility-btn"
+            aria-pressed="false"
+            aria-label="Attiva schermo intero"
+            hidden
+          >
+            <span class="fullscreen-icon" aria-hidden="true"></span>
+            <span class="chip-label">SCHERMO INTERO</span>
+          </button>
+        </div>
+
         <div class="menu-content">
           <div class="brand-lockup">
             <div class="brand-mark" aria-hidden="true"><span>8</span></div>
@@ -216,6 +240,7 @@
             <span><kbd>Spazio</kbd> freno a mano</span>
             <span><kbd>C</kbd> telecamera</span>
             <span><kbd>R</kbd> recupera</span>
+            <span><kbd>F</kbd> schermo intero</span>
             <span><kbd>P</kbd> pausa</span>
           </div>
           <div class="footer-controls touch-only">
@@ -255,6 +280,17 @@
             </div>
             <button id="pause-audio" type="button" class="chip-btn is-active" aria-pressed="true">
               <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+            </button>
+            <button
+              id="pause-fullscreen-btn"
+              type="button"
+              class="chip-btn"
+              aria-pressed="false"
+              aria-label="Attiva schermo intero"
+              hidden
+            >
+              <span class="fullscreen-icon" aria-hidden="true"></span>
+              <span class="chip-label">SCHERMO INTERO</span>
             </button>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import type { PipState } from "./car";
+import type { FullscreenState } from "./fullscreen";
 import { clamp01, formatTime, padScore } from "./math";
 
 export type QualityLevel = "high" | "low";
@@ -9,6 +10,8 @@ export interface UIHandlers {
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
   onAudioToggle: () => void;
+  onFullscreen: () => void;
+  onInstall: () => void;
 }
 
 export interface HudData {
@@ -63,6 +66,10 @@ export class GameUI {
   private canvas = byId<HTMLCanvasElement>("game");
   private menuAudio = byId<HTMLButtonElement>("menu-audio");
   private pauseAudio = byId<HTMLButtonElement>("pause-audio");
+  private menuFullscreenBtn = byId<HTMLButtonElement>("menu-fullscreen-btn");
+  private pauseFullscreenBtn = byId<HTMLButtonElement>("pause-fullscreen-btn");
+  private installBtn = byId<HTMLButtonElement>("install-btn");
+  private fullscreenButtons = [this.menuFullscreenBtn, this.pauseFullscreenBtn];
   private startBtn = byId<HTMLButtonElement>("start-btn");
   private resumeBtn = byId<HTMLButtonElement>("resume-btn");
   private restartBtn = byId<HTMLButtonElement>("restart-btn");
@@ -87,6 +94,10 @@ export class GameUI {
     }
     this.menuAudio.addEventListener("click", () => handlers.onAudioToggle());
     this.pauseAudio.addEventListener("click", () => handlers.onAudioToggle());
+    this.installBtn.addEventListener("click", () => handlers.onInstall());
+    for (const btn of this.fullscreenButtons) {
+      btn.addEventListener("click", () => handlers.onFullscreen());
+    }
   }
 
   setLoadingSub(text: string): void {
@@ -145,6 +156,22 @@ export class GameUI {
       btn.classList.toggle("is-active", !muted);
       btn.setAttribute("aria-pressed", String(!muted));
       btn.innerHTML = html;
+    }
+  }
+
+  setInstallAvailable(available: boolean): void {
+    this.installBtn.hidden = !available;
+  }
+
+  setFullscreenState(state: FullscreenState): void {
+    const visible = state.supported && !state.standalone;
+    for (const btn of this.fullscreenButtons) {
+      btn.hidden = !visible;
+      btn.classList.toggle("is-active", state.active);
+      btn.setAttribute("aria-pressed", String(state.active));
+      btn.setAttribute("aria-label", state.active ? "Esci da schermo intero" : "Attiva schermo intero");
+      const label = btn.querySelector<HTMLElement>(".chip-label");
+      if (label) label.textContent = state.active ? "ESCI" : "SCHERMO INTERO";
     }
   }
 

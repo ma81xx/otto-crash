@@ -12,9 +12,10 @@ Gioco di guida 3D da browser, per desktop con tastiera e smartphone Android in o
 - **Build:** Vite 8 + TypeScript 7 (strict, `noUnusedLocals`, `noUnusedParameters`)
 - **Test:** Vitest
 - **Audio:** Web Audio API, interamente sintetizzato
+- **PWA:** manifest installabile, service worker offline, Fullscreen API
 - **Lingua:** UI, commenti, README e messaggi di commit in italiano
 
-Nessun backend, nessuna chiamata di rete a runtime. Font e screenshot sono gli unici asset statici versionati.
+Nessun backend, nessuna chiamata di rete a runtime. Font, icone PWA e screenshot sono gli unici asset statici versionati.
 
 ## Comandi
 
@@ -36,11 +37,14 @@ Prima di consegnare: `yarn test` e `yarn build` devono passare entrambi.
 
 ```text
 index.html                  struttura DOM: canvas, menu, HUD, pausa, caricamento
-src/main.ts                 bootstrap: init Rapier, font, creazione Game
+src/main.ts                 bootstrap: init Rapier, font, creazione Game, registrazione PWA
+src/pwa.ts                  service worker, prompt di installazione, stato installabilità
 src/styles.css              UI e HUD, palette, responsive, stati cinema/pausa
+public/                     font locali, fonts.css, favicon, manifest.webmanifest, sw.js, icons/
 
 src/game/
   game.ts                   loop, passi fissi, contatti, punteggio, giri, regia UI
+  fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
   track.ts                  circuito a otto, ribbon, barriere, ponte, gantry, collider statici
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri
   car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri
@@ -60,7 +64,6 @@ src/game/
 tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
 tests/input.test.ts         test unitari su input touch e smorzamento assi
 docs/screenshots/           screenshot usati nel README (versionati)
-public/                     font locali, fonts.css, favicon
 ```
 
 ## Flusso di gioco
@@ -172,6 +175,30 @@ public/                     font locali, fonts.css, favicon
   menu e pausa. In orizzontale l'HUD touch resta compatta e il tachimetro va al
   centro in basso, tra sterzo e pedali.
 
+### PWA e fullscreen
+
+- `public/manifest.webmanifest` usa percorsi relativi (`start_url`/`scope` `./`) per
+  restare compatibile con `base: "./"` di Vite. `display: "fullscreen"`,
+  `orientation: "landscape"`, icone 192/512 `any` e una 512 `maskable`.
+- `public/sw.js` viene registrato solo in produzione da `src/pwa.ts`. Precarica
+  `index.html`, `fonts.css`, i bundle con hash letti dall'HTML, i font e le icone.
+  Se si aggiungono asset critici o font, aggiornare `CORE_FILES`/il parsing o il
+  precache. Incrementare `CACHE_NAME` quando cambia la strategia di cache.
+- Le risposte ricostruite da testo nel service worker devono rimuovere
+  `content-encoding`, `content-length` e `transfer-encoding`: il corpo è già
+  decodificato e lasciarli produce pagine vuote o bloccate offline.
+- Navigazione: rete-first con `cache: "no-store"` e fallback a `index.html`
+  precachetto; asset: cache-first. Non intercettare richieste non-GET, cross-origin,
+  fuori dallo scope o `sw.js`. Il service worker non va mai registrato in sviluppo.
+- `beforeinstallprompt` è ascoltato a livello di modulo in `src/pwa.ts` (prima
+  dell'avvio del gioco) e il pulsante `#install-btn` compare solo se disponibile.
+- `FullscreenController` gestisce Fullscreen API e fallback webkit; `F` e i pulsanti
+  in menu/pausa chiamano `toggle()`. `isStandaloneDisplay()` non deve considerare
+  `(display-mode: fullscreen)` quando la Fullscreen API è attiva, altrimenti il
+  pulsante si nasconde e non si riesce più a uscire dallo schermo intero.
+- Le funzioni PWA richiedono HTTPS o `localhost`; su HTTP semplice il gioco deve
+  restare utilizzabile online senza errori.
+
 ### Audio
 
 - Nessun file audio: tutti i suoni sono sintetizzati in `GameAudio`.
@@ -210,6 +237,11 @@ Per collaudare da desktop i comandi touch: aprire `/?touch=1` (o chiamare
 `__otto.setTouchControls(true)`), verificare multi-touch, pausa, recupero,
 camera e rotazione in verticale (overlay + pausa automatica).
 
+Per PWA e fullscreen usare la build di produzione (`yarn build && yarn preview`,
+non il server di sviluppo): verificare manifest senza errori, service worker
+attivo, cache popolata, ricarica offline, ingresso/uscita da schermo intero con
+pulsante e `F`, e layout di menu/pausa con i nuovi pulsanti anche a 568×320.
+
 `crash(kmh, lato, angolo, posizioneLaterale, uPartenza)` è pensato per provare
 regia, detriti e deformazioni senza percorrere mezzo giro. Per testare la fisica
 senza rendering si può sospendere il loop (`cancelAnimationFrame(game.raf)`) e
@@ -227,6 +259,8 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 5. Pausa, ripresa, riavvio sessione, recupero auto (`R`), cambio qualità e muting audio.
 6. Su touch: gas e sterzo insieme, freno a mano, pausa/ripresa, rotazione in
    verticale con pausa automatica e nessun comando sotto l'overlay.
+7. PWA: installazione disponibile, avvio offline dopo il primo caricamento,
+   schermo intero da menu/pausa e uscita con `F` o gesture di sistema.
 
 ## Convenzioni di stile
 
