@@ -1,0 +1,56 @@
+/** Scala di risoluzione iniziale per la qualità Prestazioni su dispositivi modesti. */
+export function initialLowPowerScale(cores: number, memoryGb: number): number {
+  if (cores <= 4 || memoryGb <= 3) return 0.72;
+  if (cores <= 6 || memoryGb <= 4) return 0.85;
+  return 1;
+}
+
+/** Su hardware molto limitato meglio evitare l'MSAA del contesto WebGL. */
+export function shouldDisableAntialias(cores: number, memoryGb: number): boolean {
+  return cores <= 4 || memoryGb <= 3;
+}
+
+export interface AdaptiveResolutionState {
+  scale: number;
+  slowTime: number;
+  fastTime: number;
+}
+
+export const ADAPTIVE_RESOLUTION = {
+  min: 0.6,
+  max: 1,
+  stepDown: 0.1,
+  stepUp: 0.05,
+  lowFps: 42,
+  highFps: 56,
+  slowSeconds: 2,
+  fastSeconds: 5,
+} as const;
+
+/**
+ * Risoluzione dinamica per la qualità Prestazioni: abbassa il pixel ratio se gli
+ * FPS restano sotto 42, lo rialza se restano sopra 56. Le isteresi evitano oscillazioni.
+ */
+export function nextAdaptiveResolution(
+  state: AdaptiveResolutionState,
+  fps: number,
+  dt: number,
+): AdaptiveResolutionState {
+  const c = ADAPTIVE_RESOLUTION;
+  const eps = 1e-6;
+  if (fps < c.lowFps) {
+    const slowTime = state.slowTime + dt;
+    if (slowTime >= c.slowSeconds - eps && state.scale > c.min) {
+      return { scale: Math.max(c.min, state.scale - c.stepDown), slowTime: 0, fastTime: 0 };
+    }
+    return { scale: state.scale, slowTime, fastTime: 0 };
+  }
+  if (fps > c.highFps) {
+    const fastTime = state.fastTime + dt;
+    if (fastTime >= c.fastSeconds - eps && state.scale < c.max) {
+      return { scale: Math.min(c.max, state.scale + c.stepUp), slowTime: 0, fastTime: 0 };
+    }
+    return { scale: state.scale, slowTime: 0, fastTime };
+  }
+  return { scale: state.scale, slowTime: 0, fastTime: 0 };
+}

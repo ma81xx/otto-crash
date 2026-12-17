@@ -14,6 +14,7 @@ import {
   type ColliderZone,
   type DamageReport,
 } from "./car";
+import { AIDriver, gridSlot, START_GRID } from "./ai";
 import { DebrisSystem } from "./debris";
 import { Effects } from "./effects";
 import { GameAudio } from "./audio";
@@ -22,16 +23,34 @@ import { InputController } from "./input";
 import { prefersTouchControls, TouchControls } from "./touch";
 import { FullscreenController } from "./fullscreen";
 import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
+import { shouldTriggerSlowMo } from "./slowmo";
+import {
+  initialLowPowerScale,
+  nextAdaptiveResolution,
+  shouldDisableAntialias,
+} from "./performance";
 import { clamp, clamp01, formatTime } from "./math";
 import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 
 const PHYSICS_STEP = 1 / 120;
 const FIXED_STEP_MAX = 8;
+// Fino a 8 passi per frame: la simulazione resta a velocità reale anche a ~15 fps.
+const MAX_REAL_DT = FIXED_STEP_MAX * PHYSICS_STEP;
 const BEST_LAP_KEY = "otto.bestLap.v1";
 const QUALITY_KEY = "otto.quality.v2";
 const MUTE_KEY = "otto.muted.v1";
-const SLOWMO_TRIGGER_SEVERITY = 2.2;
+const SLOWMO_KEY = "otto.slowmo.v1";
 const COLLISION_GAIN = 0.5;
+const RIVAL_COLORS = [0x2f7bff, 0xffb31f, 0x20c997, 0xa259ff, 0xf2f2f2];
+const RIVAL_LANES = [-2.9, 2.6, -1.2, 1.4, -3.1];
+const RIVAL_PACES = [1.0, 0.96, 0.92, 1.03, 0.9];
+
+function readDeviceHints(): { cores: number; memoryGb: number } {
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const cores = Math.max(1, nav.hardwareConcurrency || 4);
+  const memoryGb = nav.deviceMemory && nav.deviceMemory > 0 ? nav.deviceMemory : 8;
+  return { cores, memoryGb };
+}
 
 const CinematicShader = {
   uniforms: {
@@ -106,8 +125,11 @@ interface TrackProgress {
 
 interface ContactBurst {
   key: string;
+  car: Car;
+  carIndex: number;
   zone: ColliderZone;
-  surface: StaticSurface;
+  surface: StaticSurface | "car";
+  otherCarIndex: number;
   startTime: number;
   lastTime: number;
   totalDv: number;
@@ -128,9 +150,32 @@ interface PendingForceEvent {
   force: number;
 }
 
+interface CarColliderEntry {
+  carIndex: number;
+  zone: ColliderZone;
+}
+
+interface Rival {
+  car: Car;
+  ai: AIDriver;
+  slot: number;
+  launchDelay: number;
+}
+
+export interface RivalDebugState {
+  u: number;
+  speedKmh: number;
+  x: number;
+  z: number;
+  recoveries: number;
+  integrity: number;
+}
+
 export interface DebugState {
   state: string;
   quality: QualityLevel;
+  pixelRatio: number;
+  slowMoEnabled: boolean;
   speedKmh: number;
   forwardSpeed: number;
   rpm: number;
@@ -158,6 +203,7 @@ export interface DebugState {
   simTime: number;
   wheelsOnGround: number;
   lastImpact: { panel: string; severity: number; dentDepth: number; detached: string[] } | null;
+  rivals: RivalDebugState[];
 }
 
 export class Game {
@@ -183,10 +229,18 @@ export class Game {
   private stopInstallListener: (() => void) | null = null;
   private ui!: GameUI;
   private spawnFrame!: TrackFrame;
+  private gridFrames: TrackFrame[] = [];
+  private rivals: Rival[] = [];
+  private cars: Car[] = [];
+  private carColliderZones = new Map<number, CarColliderEntry>();
 
   private state: "menu" | "playing" | "paused" = "menu";
   private quality: QualityLevel = "low";
   private audioMuted = false;
+  private slowMoEnabled = true;
+  private lowResScale = 1;
+  private adaptSlowTime = 0;
+  private adaptFastTime = 0;
 
   private accumulator = 0;
   private simTime = 0;
@@ -226,9 +280,12 @@ export class Game {
   // ───────────────────────────── Init ─────────────────────────────
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
+    const hints = readDeviceHints();
+    this.lowResScale = initialLowPowerScale(hints.cores, hints.memoryGb);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      // Su hardware molto modesto niente MSAA: meno carico GPU già nel contesto WebGL.
+      antialias: !shouldDisableAntialias(hints.cores, hints.memoryGb),
       alpha: false,
       stencil: false,
       powerPreference: "high-performance",
@@ -248,8 +305,13 @@ export class Game {
     this.env = buildEnvironment(this.scene, this.track, this.renderer);
     this.effects = new Effects(this.scene);
     this.debris = new DebrisSystem(this.world, this.scene);
-    this.spawnFrame = this.track.frameAtU(TRACK.SPAWN_U);
-    this.car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame);
+    this.gridFrames = Array.from({ length: START_GRID.SLOTS }, (_, slot) => this.frameForGridSlot(slot));
+    this.spawnFrame = this.gridFrames[START_GRID.PLAYER_SLOT];
+    this.car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame, {
+      id: "player",
+      skidOffset: 0,
+    });
+    this.createRivals();
     this.director = new CameraDirector(window.innerWidth / Math.max(1, window.innerHeight), this.track);
     this.camera = this.director.camera;
 
@@ -260,6 +322,7 @@ export class Game {
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
       onAudioToggle: () => this.toggleAudio(),
+      onSlowMoToggle: () => this.toggleSlowMo(),
       onFullscreen: () => {
         void this.fullscreen.toggle();
       },
@@ -269,6 +332,7 @@ export class Game {
     });
     this.ui.setQuality(this.quality);
     this.ui.setAudioMuted(this.audioMuted);
+    this.ui.setSlowMoEnabled(this.slowMoEnabled);
     this.audio.setMuted(this.audioMuted);
     this.ui.setLoadingSub("CALIBRAZIONE DELLA REGIA…");
 
@@ -300,12 +364,51 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
   }
 
+  private frameForGridSlot(slot: number): TrackFrame {
+    const info = gridSlot(slot);
+    const frame = this.track.frameAtU(info.u);
+    frame.pos.addScaledVector(frame.right, info.lateral);
+    return frame;
+  }
+
+  private createRivals(): void {
+    const count = Math.min(RIVAL_COLORS.length, START_GRID.SLOTS - 1);
+    for (let i = 0; i < count; i++) {
+      const slot = i;
+      const info = gridSlot(slot);
+      const launchDelay = 0.1 + i * 0.04;
+      const car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.gridFrames[slot], {
+        id: `rival-${i + 1}`,
+        paintColor: RIVAL_COLORS[i % RIVAL_COLORS.length],
+        skidOffset: (i + 1) * 4,
+      });
+      const ai = new AIDriver(car, this.track, {
+        startU: info.u,
+        laneOffset: RIVAL_LANES[i % RIVAL_LANES.length],
+        laneSwing: 0.75 + (i % 3) * 0.15,
+        lanePhase: i * 1.37,
+        pace: RIVAL_PACES[i % RIVAL_PACES.length],
+        reactionTime: launchDelay,
+      });
+      this.rivals.push({ car, ai, slot, launchDelay });
+    }
+    this.cars = [this.car, ...this.rivals.map((r) => r.car)];
+    for (let ci = 0; ci < this.cars.length; ci++) {
+      for (const [handle, zone] of this.cars[ci].colliderZones) {
+        this.carColliderZones.set(handle, { carIndex: ci, zone });
+      }
+    }
+  }
+
   private loadSettings(): void {
     try {
       const q = localStorage.getItem(QUALITY_KEY);
       if (q === "high" || q === "low") this.quality = q;
       const mute = localStorage.getItem(MUTE_KEY);
       if (mute === "1") this.audioMuted = true;
+      const slowmo = localStorage.getItem(SLOWMO_KEY);
+      if (slowmo === "0") this.slowMoEnabled = false;
+      else if (slowmo === "1") this.slowMoEnabled = true;
       const best = Number(localStorage.getItem(BEST_LAP_KEY));
       if (Number.isFinite(best) && best > 4 && best < 600) this.progress.bestLap = best;
     } catch {
@@ -324,7 +427,11 @@ export class Game {
   private applyQuality(quality: QualityLevel, initial = false): void {
     this.quality = quality;
     this.ui.setQuality(quality);
-    if (!initial) this.saveSetting(QUALITY_KEY, quality);
+    if (!initial) {
+      this.saveSetting(QUALITY_KEY, quality);
+      this.adaptSlowTime = 0;
+      this.adaptFastTime = 0;
+    }
     this.renderer.setPixelRatio(this.desiredPixelRatio(quality));
     this.env.applyQuality(quality === "high", this.renderer);
     this.buildComposer();
@@ -361,7 +468,24 @@ export class Game {
     const pixels = Math.max(1, window.innerWidth * window.innerHeight);
     const maxPixels = quality === "high" ? 3_600_000 : 2_100_000;
     const budget = Math.max(0.6, Math.sqrt(maxPixels / pixels));
-    return quality === "high" ? Math.min(dpr, 1.75, budget) : Math.min(dpr, 1, budget);
+    if (quality === "high") return Math.min(dpr, 1.75, budget);
+    // Prestazioni: risoluzione adattiva (parte più bassa su device modesti e scende
+    // se gli FPS restano sotto soglia).
+    return Math.max(0.6, Math.min(dpr, 1, budget) * this.lowResScale);
+  }
+
+  private updateAdaptiveResolution(realDt: number): void {
+    const next = nextAdaptiveResolution(
+      { scale: this.lowResScale, slowTime: this.adaptSlowTime, fastTime: this.adaptFastTime },
+      this.fps,
+      realDt,
+    );
+    this.adaptSlowTime = next.slowTime;
+    this.adaptFastTime = next.fastTime;
+    if (Math.abs(next.scale - this.lowResScale) > 0.001) {
+      this.lowResScale = next.scale;
+      this.resize();
+    }
   }
 
   private resize(): void {
@@ -477,17 +601,27 @@ export class Game {
     this.ui.hideMenu();
     this.resetSession();
     this.ui.showToast(
-      this.touchMode ? "GAS A DESTRA · STERZO A SINISTRA" : "PREMI W PER ACCELERARE · C CAMBIA TELECAMERA",
+      this.touchMode ? "CRASH DERBY · VIA LIBERA" : "CRASH DERBY · VIA LIBERA · W PER ACCELERARE",
       2600,
     );
   }
 
   private resetSession(): void {
     this.car.repair();
+    for (const rival of this.rivals) rival.car.repair();
     this.debris.clearAll();
     this.effects.clearParticles();
     this.effects.resetSkids();
     this.car.placeAt(this.spawnFrame, 0);
+    for (const rival of this.rivals) {
+      const info = gridSlot(rival.slot);
+      rival.car.placeAt(this.gridFrames[rival.slot], 0);
+      rival.ai.reset(info.u, rival.launchDelay);
+    }
+    // Sincronizza subito telemetria e HUD a velocità zero dopo il riposizionamento.
+    const idle: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+    this.car.postStep(0, idle);
+    for (const rival of this.rivals) rival.car.postStep(0, rival.ai.input);
     this.contactBursts.clear();
     this.pendingEvents.length = 0;
     this.progress.u = TRACK.SPAWN_U;
@@ -550,6 +684,26 @@ export class Game {
     if (!this.audioMuted) this.audio.uiClick();
   }
 
+  private setSlowMoEnabled(enabled: boolean, persist = true): void {
+    this.slowMoEnabled = enabled;
+    this.ui.setSlowMoEnabled(enabled);
+    if (persist) this.saveSetting(SLOWMO_KEY, enabled ? "1" : "0");
+    if (!enabled) {
+      // Spegne subito un eventuale rallentatore in corso.
+      this.director.cancelCinema();
+      this.cinemaUiActive = false;
+      this.ui.setCinema(false);
+    }
+    if (this.state === "playing") {
+      this.ui.showToast(enabled ? "RALLENTATORE ATTIVO" : "RALLENTATORE DISATTIVATO", 1300);
+    }
+  }
+
+  private toggleSlowMo(): void {
+    this.setSlowMoEnabled(!this.slowMoEnabled);
+    this.audio.uiClick();
+  }
+
   private recoverCar(auto: boolean): void {
     if (this.state !== "playing") return;
     const frame = this.track.frameAtU(this.progress.u);
@@ -572,7 +726,7 @@ export class Game {
     this.raf = requestAnimationFrame(this.frame);
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    const realDt = Math.min(0.05, Math.max(0.0005, rawDt));
+    const realDt = Math.min(MAX_REAL_DT, Math.max(0.0005, rawDt));
     this.elapsedReal += realDt;
     this.fpsAccum += Math.min(0.25, Math.max(0.0005, rawDt));
     this.fpsFrames++;
@@ -580,6 +734,13 @@ export class Game {
       this.fps = this.fpsFrames / this.fpsAccum;
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+    }
+
+    if (this.state === "playing" && this.quality === "low" && !document.hidden) {
+      this.updateAdaptiveResolution(realDt);
+    } else {
+      this.adaptSlowTime = 0;
+      this.adaptFastTime = 0;
     }
 
     if (this.state === "playing") {
@@ -632,9 +793,13 @@ export class Game {
   private fixedUpdate(dt: number, input: CarInput): void {
     this.simTime += dt;
     this.speedBeforeStep = this.car.telemetry.speedKmh;
+    for (const rival of this.rivals) {
+      rival.car.preStep(dt, rival.ai.update(dt));
+    }
     this.car.preStep(dt, input);
     this.world.step(this.eventQueue);
     this.car.postStep(dt, input);
+    for (const rival of this.rivals) rival.car.postStep(dt, rival.ai.input);
     this.processContactEvents(dt);
     this.finalizeContactBursts();
     this.updateProgress(dt);
@@ -726,77 +891,96 @@ export class Game {
 
   private processContactEvents(dt: number): void {
     this.pendingEvents.length = 0;
-    const carZones = this.car.colliderZones;
     this.eventQueue.drainContactForceEvents((ev) => {
       const h1 = ev.collider1();
       const h2 = ev.collider2();
-      const z1 = carZones.get(h1);
-      const z2 = carZones.get(h2);
-      if (z1 && !z2) {
-        this.pendingEvents.push({ own: h1, other: h2, force: ev.totalForceMagnitude() });
-      } else if (z2 && !z1) {
-        this.pendingEvents.push({ own: h2, other: h1, force: ev.totalForceMagnitude() });
-      }
+      if (h1 === h2) return;
+      if (!this.carColliderZones.has(h1) && !this.carColliderZones.has(h2)) return;
+      this.pendingEvents.push({ own: h1, other: h2, force: ev.totalForceMagnitude() });
     });
 
-    // Trasforma i punti di contatto nello spazio locale dell'auto ADESSO,
-    // cioè mentre l'urto è in corso: il telaio nel frattempo si muove.
-    const carPos = this.car.group.position;
-    const carInvQuat = this.tmpQ.copy(this.car.group.quaternion).invert();
+    // Trasforma i punti di contatto nello spazio locale delle auto ADESSO,
+    // cioè mentre l'urto è in corso: i telai nel frattempo si muovono.
     for (const e of this.pendingEvents) {
-      const zone = carZones.get(e.own);
-      if (!zone) continue;
-      const surface = this.track.staticSurfaces.get(e.other);
-      if (!surface || surface === "road") continue;
       if (!(e.force > 0)) continue;
-
+      const ownEntry = this.carColliderZones.get(e.own);
+      const otherEntry = this.carColliderZones.get(e.other);
       const ownCollider = this.world.getCollider(e.own);
       const otherCollider = this.world.getCollider(e.other);
       if (!ownCollider || !otherCollider) continue;
 
       const point = this.findContactPoint(ownCollider, otherCollider);
       if (!point) continue;
-      // Piccolo filtro: i contatti sul fondo o sul tetto dell'auto non sono urti laterali.
       const impulse = e.force * dt;
-      const dv = impulse / this.car.mass;
-      if (dv <= 0.0001) continue;
 
-      const key = `${zone}|${surface}`;
-      const simTime = this.simTime;
-      let burst = this.contactBursts.get(key);
-      if (!burst) {
-        burst = {
-          key,
-          zone,
-          surface,
-          startTime: simTime,
-          lastTime: simTime,
-          totalDv: 0,
-          weight: 0,
-          px: 0,
-          py: 0,
-          pz: 0,
-          lx: 0,
-          ly: 0,
-          lz: 0,
-          events: 0,
-          speedKmh: this.speedBeforeStep,
-        };
-        this.contactBursts.set(key, burst);
+      if (ownEntry && otherEntry) {
+        if (ownEntry.carIndex === otherEntry.carIndex) continue;
+        this.addBurstSample(ownEntry, "car", otherEntry.carIndex, point, impulse);
+        this.addBurstSample(otherEntry, "car", ownEntry.carIndex, point, impulse);
+      } else if (ownEntry) {
+        const surface = this.track.staticSurfaces.get(e.other);
+        if (surface && surface !== "road") this.addBurstSample(ownEntry, surface, -1, point, impulse);
+      } else if (otherEntry) {
+        const surface = this.track.staticSurfaces.get(e.own);
+        if (surface && surface !== "road") this.addBurstSample(otherEntry, surface, -1, point, impulse);
       }
-      burst.speedKmh = Math.max(burst.speedKmh, this.speedBeforeStep);
-      burst.lastTime = simTime;
-      burst.totalDv += dv;
-      burst.weight += dv;
-      burst.px += point.x * dv;
-      burst.py += point.y * dv;
-      burst.pz += point.z * dv;
-      const local = this.tmpV4.copy(point).sub(carPos).applyQuaternion(carInvQuat);
-      burst.lx += local.x * dv;
-      burst.ly += local.y * dv;
-      burst.lz += local.z * dv;
-      burst.events++;
     }
+  }
+
+  private addBurstSample(
+    entry: CarColliderEntry,
+    surface: StaticSurface | "car",
+    otherCarIndex: number,
+    point: THREE.Vector3,
+    impulse: number,
+  ): void {
+    const car = this.cars[entry.carIndex];
+    if (!car) return;
+    const dv = impulse / car.mass;
+    if (dv <= 0.0001) return;
+
+    const key = `${entry.carIndex}|${entry.zone}|${surface}${otherCarIndex >= 0 ? otherCarIndex : ""}`;
+    const simTime = this.simTime;
+    const speedKmh = entry.carIndex === 0 ? this.speedBeforeStep : car.telemetry.speedKmh;
+    let burst = this.contactBursts.get(key);
+    if (!burst) {
+      burst = {
+        key,
+        car,
+        carIndex: entry.carIndex,
+        zone: entry.zone,
+        surface,
+        otherCarIndex,
+        startTime: simTime,
+        lastTime: simTime,
+        totalDv: 0,
+        weight: 0,
+        px: 0,
+        py: 0,
+        pz: 0,
+        lx: 0,
+        ly: 0,
+        lz: 0,
+        events: 0,
+        speedKmh,
+      };
+      this.contactBursts.set(key, burst);
+    }
+    burst.speedKmh = Math.max(burst.speedKmh, speedKmh);
+    burst.lastTime = simTime;
+    burst.totalDv += dv;
+    burst.weight += dv;
+    burst.px += point.x * dv;
+    burst.py += point.y * dv;
+    burst.pz += point.z * dv;
+    const local = this.tmpV4
+      .copy(point)
+      .sub(car.group.position)
+      .applyQuaternion(this.tmpQ.copy(car.group.quaternion).invert());
+    burst.lx += local.x * dv;
+    burst.ly += local.y * dv;
+    burst.lz += local.z * dv;
+    burst.events++;
   }
 
   private finalizeContactBursts(): void {
@@ -839,6 +1023,8 @@ export class Game {
     if (burst.weight <= 0) return;
     const severity = burst.totalDv * COLLISION_GAIN;
     if (severity < 0.16) return;
+    const car = burst.car;
+    const isPlayer = burst.carIndex === 0;
     const localPoint = new THREE.Vector3(burst.lx / burst.weight, burst.ly / burst.weight, burst.lz / burst.weight);
     // Direzione "verso l'interno" dell'auto: deforma la lamiera verso il centro.
     const localInward = new THREE.Vector3(-localPoint.x, -localPoint.y * 0.35, -localPoint.z);
@@ -847,23 +1033,25 @@ export class Game {
 
     const speedBefore = burst.speedKmh;
     // Il danno usa il punto congelato al momento dell'urto, nello spazio locale.
-    const report = this.car.applyLocalImpact(localPoint, localInward.clone(), severity, burst.zone);
-    if (report) this.lastReport = report;
+    const report = car.applyLocalImpact(localPoint, localInward.clone(), severity, burst.zone);
+    if (isPlayer && report) this.lastReport = report;
     // Effetti e regia usano la posa attuale dell'auto, coerente con il pannello deformato.
-    const centerWorld = this.car.group.localToWorld(localPoint.clone());
-    const carPos = this.car.position(this.tmpV2);
+    const centerWorld = car.group.localToWorld(localPoint.clone());
+    const carPos = car.position(this.tmpV2);
     const inward = new THREE.Vector3().copy(carPos).sub(centerWorld);
     inward.y *= 0.35;
-    if (inward.lengthSq() < 1e-5) inward.copy(localInward).applyQuaternion(this.car.group.quaternion);
+    if (inward.lengthSq() < 1e-5) inward.copy(localInward).applyQuaternion(car.group.quaternion);
     inward.normalize();
 
-    const carVel = this.car.velocity(this.tmpV4);
+    const carVel = car.velocity(this.tmpV4);
     const outDir = inward.clone().negate();
 
     // Scintille, lampo, fumo
     const sparkCount = Math.round(Math.min(70, 6 + severity * 10));
     this.effects.emitSparks(centerWorld, outDir, sparkCount, 0.7 + severity * 0.16, carVel, 0.85);
-    this.effects.flash(centerWorld, 0xff9f4a, 2.2 + severity * 0.8, 0.22 + Math.min(0.16, severity * 0.02));
+    if (isPlayer) {
+      this.effects.flash(centerWorld, 0xff9f4a, 2.2 + severity * 0.8, 0.22 + Math.min(0.16, severity * 0.02));
+    }
     if (severity > 0.9) {
       this.effects.emitSmoke(centerWorld, 2 + Math.round(Math.min(5, severity)), {
         velocity: carVel,
@@ -874,19 +1062,25 @@ export class Game {
         life: 1.6,
       });
     }
-    this.director.addShake(clamp(0.04 + severity * 0.035, 0.04, 0.32));
-
-    // Audio
-    if (report && report.glassJustShattered) {
-      // Il suono del vetro è già stato avviato da Car.shatterPane.
-    }
-    if (severity >= 0.55) {
-      this.audio.impact(clamp01((severity - 0.3) / 5.2), false);
-    } else {
-      this.audio.scrape(clamp01(severity / 0.8));
+    if (isPlayer) {
+      this.director.addShake(clamp(0.04 + severity * 0.035, 0.04, 0.32));
     }
 
-    if (!report) return;
+    // Audio: un solo suono per collisione tra rivali, volume ridotto.
+    if (isPlayer) {
+      if (severity >= 0.55) {
+        this.audio.impact(clamp01((severity - 0.3) / 5.2), false);
+      } else {
+        this.audio.scrape(clamp01(severity / 0.8));
+      }
+    } else if (
+      severity >= 0.55 &&
+      (burst.surface !== "car" || burst.carIndex < burst.otherCarIndex)
+    ) {
+      this.audio.impact(clamp01((severity - 0.3) / 5.2) * 0.4, false);
+    }
+
+    if (!isPlayer || !report) return;
 
     // Punteggio
     const gained =
@@ -895,10 +1089,15 @@ export class Game {
       (report.glassJustShattered ? 95 : 0);
     this.score += Math.max(0, gained);
 
-    // Regia slow-motion
-    const worthCinema =
-      severity >= SLOWMO_TRIGGER_SEVERITY &&
-      (report.detached.length > 0 || report.glassJustShattered || report.critical || severity >= 3.1);
+    // Regia slow-motion: soglie selettive e disattivabile dalle impostazioni.
+    const worthCinema = shouldTriggerSlowMo(
+      {
+        severity,
+        detachedCount: report.detached.length,
+        glassJustShattered: report.glassJustShattered,
+      },
+      this.slowMoEnabled,
+    );
 
     if (worthCinema && this.director.canTrigger()) {
       const forward = this.car.forwardVector(new THREE.Vector3());
@@ -990,6 +1189,13 @@ export class Game {
     this.car.body.setLinvel({ x: dir.x * speed, y: 0, z: dir.z * speed }, true);
     this.car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.car.body.resetForces(true);
+    // Sposta le rivali lontano dalla zona del test e le tiene ferme.
+    for (let i = 0; i < this.rivals.length; i++) {
+      const rival = this.rivals[i];
+      const u = (0.16 + i * 0.07) % 1;
+      rival.car.placeAt(this.track.frameAtU(u), 0);
+      rival.ai.reset(u, 999);
+    }
     this.contactBursts.clear();
     this.accumulator = 0;
     const near = this.track.nearest(pos, undefined);
@@ -1017,9 +1223,22 @@ export class Game {
     const attachedParts = this.car.visual.parts.filter((p) => !p.detached).length;
     const intactGlass = this.car.visual.glassPanes.filter((g) => !g.shattered).length;
     const t = this.car.telemetry;
+    const rivals = this.rivals.map((rival) => {
+      const p = rival.car.position(new THREE.Vector3());
+      return {
+        u: Number(rival.ai.u.toFixed(4)),
+        speedKmh: Number(rival.car.telemetry.speedKmh.toFixed(1)),
+        x: Number(p.x.toFixed(2)),
+        z: Number(p.z.toFixed(2)),
+        recoveries: rival.ai.recoveries,
+        integrity: Number(rival.car.getIntegrity().toFixed(3)),
+      };
+    });
     return {
       state: this.state,
       quality: this.quality,
+      pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
+      slowMoEnabled: this.slowMoEnabled,
       speedKmh: Number(t.speedKmh.toFixed(1)),
       forwardSpeed: Number(t.forwardSpeed.toFixed(2)),
       rpm: Math.round(t.rpm),
@@ -1054,6 +1273,7 @@ export class Game {
             detached: this.lastReport.detached.map((d) => d.id),
           }
         : null,
+      rivals,
     };
   }
 
@@ -1071,6 +1291,7 @@ export class Game {
       },
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
+      setSlowMo: (enabled: boolean) => this.setSlowMoEnabled(enabled),
       setTouchControls: (enabled: boolean) => this.applyTouchMode(enabled),
       game: this,
     };
@@ -1087,6 +1308,8 @@ export class Game {
     this.fullscreen.detach();
     this.touch.dispose();
     this.input.detach();
+    for (const rival of this.rivals) rival.car.dispose();
+    this.car.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
   }

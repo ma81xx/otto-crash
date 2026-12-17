@@ -67,6 +67,7 @@ const CHASE_MODES: ChaseMode[] = [
 ];
 
 const UP = new THREE.Vector3(0, 1, 0);
+const CINEMA_COOLDOWN_AFTER = 3.2;
 
 export class CameraDirector {
   readonly camera: THREE.PerspectiveCamera;
@@ -185,7 +186,7 @@ export class CameraDirector {
       seed: this.rng() * 100,
     };
     this.shotInfo = { type, label: base.label, code: base.code };
-    this.cooldown = slowMoDuration(this.slowMoConfig) + 1.8;
+    this.cooldown = slowMoDuration(this.slowMoConfig) + CINEMA_COOLDOWN_AFTER;
     this.addShake(clamp(0.22 + ctx.severity * 0.045, 0.22, 0.52));
     return true;
   }

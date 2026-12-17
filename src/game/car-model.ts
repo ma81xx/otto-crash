@@ -219,9 +219,9 @@ function roofHalfWidth(z: number): number {
 
 // ─────────────────────────── Materiali ───────────────────────────
 
-function createMaterials() {
+function createMaterials(bodyPaint: number = CAR_COLORS.paint) {
   const paint = new THREE.MeshPhysicalMaterial({
-    color: CAR_COLORS.paint,
+    color: bodyPaint,
     vertexColors: true,
     metalness: 0.48,
     roughness: 0.3,
@@ -269,7 +269,7 @@ function createMaterials() {
   paint.customProgramCacheKey = () => "otto-paint-damage-v3";
 
   const paintPlain = new THREE.MeshPhysicalMaterial({
-    color: CAR_COLORS.paint,
+    color: bodyPaint,
     metalness: 0.48,
     roughness: 0.3,
     clearcoat: 1,
@@ -566,8 +566,8 @@ function beamGeometry(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number):
 
 // ─────────────────────────── Costruzione auto ───────────────────────────
 
-export function createCarVisual(): CarVisual {
-  const mats = createMaterials();
+export function createCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisual {
+  const mats = createMaterials(bodyPaint);
   const group = new THREE.Group();
   group.name = "car";
 
@@ -909,12 +909,20 @@ export function createCarVisual(): CarVisual {
   parts.push(makeSimplePart("spoiler", "Alettone posteriore", "rear", spoilerGeo, mats.carbon, 5.2, 2.0));
 
   // ── Scocca interna e meccanica (statica) ──
+  // Le parti statiche vengono accumulate per materiale e unite in un'unica mesh:
+  // molte meno draw call per auto (importante con sei vetture su Android modesti).
+  const staticBatches = new Map<
+    string,
+    { mat: THREE.Material; castShadow: boolean; geometries: THREE.BufferGeometry[] }
+  >();
   const addStatic = (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow = true) => {
-    const m = new THREE.Mesh(geo, mat);
-    m.castShadow = castShadow;
-    m.receiveShadow = true;
-    group.add(m);
-    return m;
+    const key = `${mat.uuid}|${castShadow ? 1 : 0}`;
+    let batch = staticBatches.get(key);
+    if (!batch) {
+      batch = { mat, castShadow, geometries: [] };
+      staticBatches.set(key, batch);
+    }
+    batch.geometries.push(geo);
   };
 
   // Vasca sottoscocca
@@ -941,10 +949,10 @@ export function createCarVisual(): CarVisual {
   addStatic(boxGeo(0.24, 0.1, 0.12, -0.34, 0.52, -0.5, -0.22, 0, 0), mats.seatMat, false);
   addStatic(boxGeo(0.24, 0.1, 0.12, 0.34, 0.52, -0.5, -0.22, 0, 0), mats.seatMat, false);
   // Volante (toro + razze) a sinistra
-  const steering = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.02, 8, 24), mats.interior);
-  steering.position.set(-0.34, 0.265, 0.27);
-  steering.rotation.x = -0.38;
-  group.add(steering);
+  const steeringGeo = new THREE.TorusGeometry(0.115, 0.02, 8, 24);
+  steeringGeo.rotateX(-0.38);
+  steeringGeo.translate(-0.34, 0.265, 0.27);
+  addStatic(steeringGeo, mats.interior, false);
   addStatic(boxGeo(0.035, 0.035, 0.16, -0.34, 0.245, 0.35, -0.38, 0, 0), mats.interior, false);
 
   // Motore posteriore
@@ -991,12 +999,19 @@ export function createCarVisual(): CarVisual {
   // Passaruota
   for (const side of [-1, 1]) {
     for (const z of [1.345, -1.3]) {
-      const arch = new THREE.Mesh(new THREE.CircleGeometry(0.375, 30), mats.archMat);
-      arch.position.set(side * 0.875, -0.235, z);
-      arch.rotation.y = (side * Math.PI) / 2;
-      arch.receiveShadow = true;
-      group.add(arch);
+      const archGeo = new THREE.CircleGeometry(0.375, 30);
+      archGeo.rotateY((side * Math.PI) / 2);
+      archGeo.translate(side * 0.875, -0.235, z);
+      addStatic(archGeo, mats.archMat, false);
     }
+  }
+
+  // Una mesh per materiale per tutta la scocca statica.
+  for (const batch of staticBatches.values()) {
+    const merged = new THREE.Mesh(merge(batch.geometries), batch.mat);
+    merged.castShadow = batch.castShadow;
+    merged.receiveShadow = true;
+    group.add(merged);
   }
 
   // ── Ruote ──
@@ -1017,27 +1032,24 @@ export function createCarVisual(): CarVisual {
       const bed = new THREE.Mesh(cylinderGeo(0.228, 0.228, 0.014, 24, side * 0.158, 0, 0, 0, 0, Math.PI / 2), mats.rimBed);
       spin.add(bed);
 
+      // Cerchio, razze e mozzo sono un'unica mesh: ruotano insieme e risparmiano draw call.
+      const rimParts: THREE.BufferGeometry[] = [];
       const ring = new THREE.TorusGeometry(0.238, 0.027, 10, 32);
       ring.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2));
       ring.translate(side * 0.17, 0, 0);
-      const rim = new THREE.Mesh(ring, mats.rimMat);
-      rim.castShadow = true;
-      spin.add(rim);
-
-      const spokes: THREE.BufferGeometry[] = [];
+      rimParts.push(ring);
       for (let k = 0; k < 5; k++) {
         const g = new THREE.BoxGeometry(0.034, 0.24, 0.058);
         g.translate(0, 0.108, 0);
         g.applyMatrix4(new THREE.Matrix4().makeRotationX((k / 5) * Math.PI * 2 + 0.31));
         g.translate(side * 0.172, 0, 0);
-        spokes.push(g);
+        rimParts.push(g);
       }
-      const spokeMesh = new THREE.Mesh(merge(spokes), mats.rimMat);
-      spokeMesh.castShadow = true;
-      spin.add(spokeMesh);
+      rimParts.push(cylinderGeo(0.058, 0.058, 0.04, 16, side * 0.18, 0, 0, 0, 0, Math.PI / 2));
+      const rim = new THREE.Mesh(merge(rimParts), mats.rimMat);
+      rim.castShadow = true;
+      spin.add(rim);
 
-      const hub = new THREE.Mesh(cylinderGeo(0.058, 0.058, 0.04, 16, side * 0.18, 0, 0, 0, 0, Math.PI / 2), mats.rimMat);
-      spin.add(hub);
       const centerCap = new THREE.Mesh(cylinderGeo(0.03, 0.03, 0.026, 12, side * 0.205, 0, 0, 0, 0, Math.PI / 2), mats.engineAccent);
       spin.add(centerCap);
 

@@ -10,6 +10,7 @@ export interface UIHandlers {
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
   onAudioToggle: () => void;
+  onSlowMoToggle: () => void;
   onFullscreen: () => void;
   onInstall: () => void;
 }
@@ -68,6 +69,8 @@ export class GameUI {
   private canvas = byId<HTMLCanvasElement>("game");
   private menuAudio = byId<HTMLButtonElement>("menu-audio");
   private pauseAudio = byId<HTMLButtonElement>("pause-audio");
+  private menuSlowMo = byId<HTMLButtonElement>("menu-slowmo");
+  private pauseSlowMo = byId<HTMLButtonElement>("pause-slowmo");
   private menuFullscreenBtn = byId<HTMLButtonElement>("menu-fullscreen-btn");
   private pauseFullscreenBtn = byId<HTMLButtonElement>("pause-fullscreen-btn");
   private installBtn = byId<HTMLButtonElement>("install-btn");
@@ -96,6 +99,8 @@ export class GameUI {
     }
     this.menuAudio.addEventListener("click", () => handlers.onAudioToggle());
     this.pauseAudio.addEventListener("click", () => handlers.onAudioToggle());
+    this.menuSlowMo.addEventListener("click", () => handlers.onSlowMoToggle());
+    this.pauseSlowMo.addEventListener("click", () => handlers.onSlowMoToggle());
     this.installBtn.addEventListener("click", () => handlers.onInstall());
     for (const btn of this.fullscreenButtons) {
       btn.addEventListener("click", () => handlers.onFullscreen());
@@ -159,6 +164,16 @@ export class GameUI {
     for (const btn of [this.menuAudio, this.pauseAudio]) {
       btn.classList.toggle("is-active", !muted);
       btn.setAttribute("aria-pressed", String(!muted));
+      btn.innerHTML = html;
+    }
+  }
+
+  setSlowMoEnabled(enabled: boolean): void {
+    const label = enabled ? "RALLENTATORE ON" : "RALLENTATORE OFF";
+    const html = `<span class="slowmo-icon" aria-hidden="true"></span> ${label}`;
+    for (const btn of [this.menuSlowMo, this.pauseSlowMo]) {
+      btn.classList.toggle("is-active", enabled);
+      btn.setAttribute("aria-pressed", String(enabled));
       btn.innerHTML = html;
     }
   }

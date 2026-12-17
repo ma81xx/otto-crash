@@ -331,7 +331,11 @@ export class Effects {
     rightDir: THREE.Vector3,
     halfWidth = 0.145,
   ): void {
-    const last = this.skidLast[wheelIndex];
+    let last = this.skidLast[wheelIndex];
+    if (!last) {
+      last = { valid: false, px: 0, py: 0, pz: 0, rx: 0, rz: 0, side: 1 };
+      this.skidLast[wheelIndex] = last;
+    }
     if (!active || !contactPoint) {
       last.valid = false;
       return;

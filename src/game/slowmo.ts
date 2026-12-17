@@ -54,3 +54,33 @@ export function slowMoIntensity(elapsed: number, config: SlowMoConfig = DEFAULT_
   const scale = slowMoTimeScale(elapsed, config);
   return clamp01((1 - scale) / (1 - config.slowScale));
 }
+
+/** Soglie di attivazione della regia rallentata (delta-v equivalente). */
+export const SLOWMO_TRIGGER = {
+  minSeverity: 3.0,
+  detachSeverity: 3.1,
+  glassSeverity: 3.4,
+  directSeverity: 3.6,
+} as const;
+
+export interface SlowMoTriggerInput {
+  severity: number;
+  detachedCount: number;
+  glassJustShattered: boolean;
+}
+
+/**
+ * Decide se un incidente merita la regia rallentata.
+ * Le soglie sono volutamente selettive: sotto 3.1 non scatta mai, tra 3.1 e 3.6
+ * serve un distacco o un vetro rotto, oltre 3.6 scatta anche senza detriti.
+ */
+export function shouldTriggerSlowMo(input: SlowMoTriggerInput, enabled = true): boolean {
+  if (!enabled) return false;
+  const { severity, detachedCount, glassJustShattered } = input;
+  if (severity < SLOWMO_TRIGGER.minSeverity) return false;
+  return (
+    severity >= SLOWMO_TRIGGER.directSeverity ||
+    (detachedCount > 0 && severity >= SLOWMO_TRIGGER.detachSeverity) ||
+    (glassJustShattered && severity >= SLOWMO_TRIGGER.glassSeverity)
+  );
+}

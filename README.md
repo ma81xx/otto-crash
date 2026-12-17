@@ -1,14 +1,14 @@
 # OTTO — Crash Circuit
 
-Un gioco di guida 3D da browser: una supercar, un circuito a otto con cavalcavia sospeso nel tramonto e incidenti spettacolari con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
+Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso** e un crash derby contro cinque rivali guidate dall'IA, con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
 
 ![Stack](https://img.shields.io/badge/Three.js-0.187-black) ![Fisica](https://img.shields.io/badge/Rapier3D-0.21-orange) ![Build](https://img.shields.io/badge/Vite-8-blue)
 
 ![Menu principale](docs/screenshots/menu.png)
 
-| Incidente con regia orbitale | Circuito: cavalcavia e sottopasso |
+| Incidente con regia orbitale | Incrocio centrale del crash derby |
 | --- | --- |
-| ![Crash orbitale](docs/screenshots/crash-orbit.png) | ![Ponte](docs/screenshots/bridge.png) |
+| ![Crash orbitale](docs/screenshots/crash-orbit.png) | ![Incrocio centrale](docs/screenshots/intersection.png) |
 
 ## Avvio
 
@@ -38,6 +38,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Recuperare l'auto in pista | `R` | `RECUPERA` |
 | Pausa / riprendi | `P` o `Esc` | `PAUSA` / `RIPRENDI` |
 | Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
+| Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 
@@ -45,23 +46,26 @@ I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. S
 
 ## Cosa c'è nel gioco
 
-- **Circuito ad otto** generato proceduralmente: anello a lemniscata con incrocio sopraelevato, rampe, soletta, pile, cordoli, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
-- **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo.
-- **Guida**: fisica Rapier a 120 Hz, trazione integrale a prevalenza posteriore, sospensioni a ray-cast, freno a mano che riduce l'aderenza posteriore, deportanza e resistenza aerodinamica, limitatore di velocità, danni al motore che riducono la potenza e fumano.
+- **Circuito ad otto** generato proceduralmente: anello a lemniscata piatto con **incrocio centrale a raso**, barriere e cordoli aperti sull'incrocio, asfalto di raccordo, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
+- **Crash derby**: cinque auto rivali con fisica completa e colori distinti girano in autonomia seguendo traiettorie, curvatura e recupero automatico. Giocatore e rivali partono insieme da una **griglia a due colonne**; le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore.
+- **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo. Le rivali usano la stessa geometria con verniciature diverse.
+- **Guida**: fisica Rapier a 120 Hz, trazione integrale a prevalenza posteriore, sospensioni a ray-cast, freno a mano che riduce l'aderenza posteriore, deportanza e resistenza aerodinamica, limitatore di velocità, danni al motore che riducono la potenza e fumano. L'acceleratore risponde subito (circa l'83% in 100 ms, sia da tastiera sia da touch).
 - **Cronometraggio**: quattro checkpoint in ordine, giri cronometrati, miglior giro salvato in `localStorage`, settori, punteggio danni e integrità dell'auto.
 - **Incidenti**:
-  - gli urti contro muri e piloni vengono accumulati in "raffiche" di contatto e trasformati in delta-v equivalenti;
+  - gli urti contro muri, piloni e altre auto vengono accumulati in "raffiche" di contatto e trasformati in delta-v equivalenti;
   - la lamiera si ammacca in modo **permanente**: campo di spostamento locale con profilo `(1 - (d/R)²)²`, limite di schiacciamento per vertice, ricalcolo delle normali e graffi procedurali nello shader;
   - paraurti, cofano, parafanghi, portiere, fiancate, copertura motore, fari, fanali, specchietti e alettone possono staccarsi e diventare **corpi rigidi autonomi** (collider convesso della geometria deformata);
   - parabrezza, lunotto e vetri laterali si frantumano in **schegge fisiche** con collider, scia di detriti e suono sintetizzato;
   - scintille, fumo, polvere, lampi di luce, shake, segni di gomma e fumo dal vano motore danneggiato.
 - **Regia cinematografica**:
-  - il rallentatore scatta solo per incidenti significativi, con cooldown per non essere invadente;
+  - il rallentatore può essere disattivato dalle impostazioni (`RALLENTATORE ON/OFF`, preferenza salvata) e spegne subito un’eventuale regia in corso;
+  - quando attivo usa soglie selettive: non scatta sotto 3.1, tra 3.1 e 3.6 serve un distacco o un vetro rotto, oltre 3.6 scatta anche senza detriti; il cooldown dopo ogni regia è di 3.2 s;
   - `timeScale` della fisica scende al 16% mentre la telecamera continua a muoversi in tempo reale;
   - quattro inquadrature procedurali — **Orbitale**, **Bordo pista**, **Carrellata**, **Dettaglio** — scelte in base a zona d'impatto e gravità, sempre dal lato del danno;
   - letterbox, didascalia con velocità dell'urto e nome della regia, aberrazione cromatica e vignettatura nel post-processing.
 - **Audio interamente sintetizzato** con Web Audio: motore (armoniche + filtro + distorsione), vento, stridio pneumatici, impatti, vetri, detriti e transizioni del rallentatore.
-- **Due profili grafici**: `Prestazioni` (predefinito: niente post-processing, risoluzione ridotta, ombre disattivate) e `Alta` (ombre, bloom, post-processing, DPR fino a 1.75 con budget di pixel).
+- **Due profili grafici**: `Prestazioni` (predefinito: niente post-processing, ombre disattivate, risoluzione adattiva) e `Alta` (ombre, bloom, post-processing, DPR fino a 1.75 con budget di pixel).
+- **Ottimizzazioni per Android modesti**: parti statiche delle auto unite per materiale e cerchi in un'unica mesh (36 mesh per auto invece di circa 80), niente MSAA sotto 4 core/3 GB, risoluzione iniziale ridotta su hardware modesto e dinamica tra 0.6× e 1× in base agli FPS; la simulazione resta in tempo reale fino a circa 15 fps grazie a 8 passi fisici per frame.
 - **HUD**: velocità solo digitale e contagiri circolare con giri motore (scala 800–8000 giri/min, zona rossa oltre 6800), marcia, tempi, punteggio e integrità. Su touch il cluster di guida è in alto al centro per non coprire l'auto; su desktop è in basso a sinistra.
 - **PWA e schermo intero**: manifest installabile con icone normali e maskable, service worker con precache dei bundle e avvio offline, prompt di installazione nativo, modalità fullscreen/standalone e pulsante o tasto `F` per lo schermo intero nel browser.
 
@@ -75,8 +79,9 @@ src/styles.css             interfaccia e HUD
 public/                    font locali, favicon, manifest.webmanifest, sw.js, icons/
 src/game/
   game.ts                  loop a passo fisso, contatti, punteggio, giri, regia UI
+  ai.ts                    griglia di partenza e pilota automatico delle rivali
   fullscreen.ts            Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                 circuito ad otto, collisioni, barriere, ponte, gantry
+  track.ts                 circuito ad otto, incrocio a raso, barriere, gantry
   environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri
   car.ts                   fisica auto, telemetria, danni, distacco, frattura vetri
   car-model.ts             geometria procedurale auto, pannelli, materiali, ruote
@@ -88,17 +93,24 @@ src/game/
   camera.ts                inseguimento, menu, regia slow-motion
   slowmo.ts                curva temporale del rallentatore
   input.ts                 tastiera e stato touch con assi smorzati
+  performance.ts           scala iniziale e risoluzione adattiva per device modesti
   touch.ts                 comandi touch multi-dito e rilevamento dispositivo
   ui.ts                    DOM/HUD
   textures.ts              texture procedurali (asfalto, erba, ghiaia, banner...)
 tests/deformation.test.ts  test unitari su deformazione, frattura, tempo
 tests/input.test.ts        test unitari su comandi touch e smorzamento assi
+tests/ai.test.ts           test unitari su griglia di partenza e sterzo IA
+tests/slowmo.test.ts       test unitari su soglie del rallentatore
+tests/performance.test.ts  test unitari su risoluzione adattiva e device modesti
 ```
 
 ## Note tecniche
 
 - La deformazione è un **modello ibrido**, non un soft-body FEM completo: il telaio resta un corpo rigido Rapier e la lamiera è una mesh ad alta densità deformata plasticamente dagli impulsi reali di collisione. Questo permette di mantenere stabilità e 60 fps con detriti e rallentatore attivi.
-- La fisica gira a **120 Hz** con accumulatore e rendering interpolato dal vsync; il rallentatore rallenta solo il tempo simulato.
+- Le rivali usano lo stesso telaio fisico e la stessa carrozzeria deformabile del giocatore. Il pilota automatico (`src/game/ai.ts`) segue la linea della pista con un offset personale, rallenta in curva usando la curvatura precalcolata e si ricolloca in pista se viene ribaltato o bloccato. I detriti sono separati per auto tramite un prefisso sull'id sorgente, così il ripristino di una vettura non rimuove i pezzi delle altre.
+- L'incrocio centrale è a raso: `Track` mantiene la pista piatta, interrompe barriere, cordoli, linee e ghiaia attorno al centro e copre la sovrapposizione dei due nastri d'asfalto con piastre di raccordo.
+- La fisica gira a **120 Hz** con accumulatore e rendering interpolato dal vsync; il rallentatore rallenta solo il tempo simulato. Il delta reale è limitato a `8 / 120 s`, così fino a ~15 fps la simulazione non perde tempo.
+- La qualità `Prestazioni` usa una risoluzione dinamica: parte a `0.72×`/`0.85×` su device con pochi core o poca RAM, scende di 0.1× se gli FPS restano sotto 42 per 2 s e risale di 0.05× se restano sopra 56 per 5 s (minimo 0.6×). Le auto uniscono le parti statiche per materiale e i cerchi in un'unica mesh, mantenendo separati solo pannelli deformabili, parti staccabili e vetri.
 - I contatti vengono letti da `EventQueue` di Rapier e i punti d'impatto dai manifold; il punto viene congelato nello spazio locale dell'auto al momento dell'urto, così il danno resta coerente anche se il telaio si muove prima della fine della raffica.
 - I detriti hanno un tetto massimo (88 schegge di vetro, 132 corpi totali) e scadenze automatiche per evitare accumuli di memoria.
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
@@ -111,11 +123,12 @@ tests/input.test.ts        test unitari su comandi touch e smorzamento assi
 In console è disponibile `window.__otto`:
 
 ```js
-__otto.state()                               // stato completo (velocità, giri, danni, fps...)
+__otto.state()                               // stato completo, incluso rivals[] (u, velocità, danni, recuperi)
 __otto.crash(110, 1, 25, -2.2, 0.968)        // lancia l'auto verso il muretto destro
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
+__otto.setSlowMo(false)                      // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                // forza/disattiva l'interfaccia touch
 ```
 
-`__otto.crash(kmh, lato, angolo, posizioneLaterale, uPartenza)` è utile per provare rapidamente la regia e i detriti senza percorrere mezzo giro.
+`__otto.crash(kmh, lato, angolo, posizioneLaterale, uPartenza)` è utile per provare rapidamente la regia e i detriti senza percorrere mezzo giro; durante il test le rivali vengono parcheggiate lontano dalla zona dell'urto.

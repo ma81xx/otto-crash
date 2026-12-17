@@ -25,6 +25,12 @@ export interface CarInput {
 
 export const EMPTY_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
+export interface CarOptions {
+  id?: string;
+  paintColor?: number;
+  skidOffset?: number;
+}
+
 export type ColliderZone = "front" | "mid" | "rear";
 
 export interface DetachedInfo {
@@ -107,6 +113,9 @@ export class Car {
   readonly colliders: RAPIER.Collider[] = [];
   readonly colliderZones = new Map<number, ColliderZone>();
   readonly mass = 1100;
+  readonly id: string;
+  private readonly skidOffset: number;
+  private readonly sourcePrefix: string;
 
   telemetry: CarTelemetry = {
     speed: 0,
@@ -150,8 +159,12 @@ export class Car {
     private readonly effects: Effects,
     private readonly audio: GameAudio,
     spawnFrame: TrackFrame,
+    options: CarOptions = {},
   ) {
-    this.visual = createCarVisual();
+    this.id = options.id ?? "player";
+    this.skidOffset = options.skidOffset ?? 0;
+    this.sourcePrefix = `${this.id}:`;
+    this.visual = createCarVisual(options.paintColor);
     this.group = this.visual.group;
     this.scene.add(this.group);
 
@@ -168,7 +181,10 @@ export class Car {
         .setAdditionalSolverIterations(4),
     );
 
-    const groups = interactionGroups(COLLISION.CAR, COLLISION.WORLD | COLLISION.DEBRIS | COLLISION.GLASS);
+    const groups = interactionGroups(
+      COLLISION.CAR,
+      COLLISION.WORLD | COLLISION.CAR | COLLISION.DEBRIS | COLLISION.GLASS,
+    );
     const makeCollider = (half: [number, number, number], center: [number, number, number], mass: number, zone: ColliderZone) => {
       const col = this.world.createCollider(
         RAPIER.ColliderDesc.cuboid(half[0], half[1], half[2])
@@ -353,7 +369,7 @@ export class Car {
         );
       }
       this.skidActivity[i] = damp(this.skidActivity[i], intensity, 10, dt);
-      this.effects.updateSkid(i, active && intensity > 0.08, contact, this.tmpRight, spec.width * 0.48);
+      this.effects.updateSkid(this.skidOffset + i, active && intensity > 0.08, contact, this.tmpRight, spec.width * 0.48);
 
       if (active && intensity > 0.25 && contact) {
         this.skidTimers[i] += dt;
@@ -859,7 +875,7 @@ export class Car {
       convexPoints: new Float32Array(positions),
       halfExtents: new THREE.Vector3((maxX - minX) / 2, (maxY - minY) / 2, (maxZ - minZ) / 2),
       ttl: 48,
-      sourceId: panel.id,
+      sourceId: this.sourcePrefix + panel.id,
       disposeGeometry: false,
       ccd: true,
     });
@@ -923,7 +939,7 @@ export class Car {
       convexPoints: new Float32Array(posArr),
       halfExtents: new THREE.Vector3((maxX - minX) / 2, (maxY - minY) / 2, (maxZ - minZ) / 2),
       ttl: 42,
-      sourceId: part.id,
+      sourceId: this.sourcePrefix + part.id,
       disposeGeometry: false,
       ccd: true,
     });
@@ -995,7 +1011,7 @@ export class Car {
         kind: "glass",
         halfExtents: new THREE.Vector3(Math.max(0.014, (maxX - minX) / 2), Math.max(0.014, (maxY - minY) / 2), Math.max(0.014, (maxZ - minZ) / 2)),
         ttl: 9 + this.rng() * 4,
-        sourceId: `glass:${pane.id}`,
+        sourceId: `${this.sourcePrefix}glass:${pane.id}`,
         disposeGeometry: true,
         ccd: false,
       });
@@ -1012,7 +1028,7 @@ export class Car {
   repair(): void {
     for (const panel of this.visual.panels) {
       if (panel.detached) {
-        this.debris.removeBySource(panel.id);
+        this.debris.removeBySource(this.sourcePrefix + panel.id);
         panel.mesh.position.set(0, 0, 0);
         panel.mesh.quaternion.identity();
         this.group.add(panel.mesh);
@@ -1034,7 +1050,7 @@ export class Car {
     }
     for (const part of this.visual.parts) {
       if (part.detached) {
-        this.debris.removeBySource(part.id);
+        this.debris.removeBySource(this.sourcePrefix + part.id);
         this.group.add(part.mesh);
       }
       part.detached = false;
@@ -1048,7 +1064,7 @@ export class Car {
       part.mesh.geometry.computeBoundingSphere();
     }
     for (const pane of this.visual.glassPanes) {
-      this.debris.removeBySource(`glass:${pane.id}`);
+      this.debris.removeBySource(`${this.sourcePrefix}glass:${pane.id}`);
       if (pane.shattered) {
         this.group.add(pane.mesh);
       }

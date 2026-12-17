@@ -44,8 +44,9 @@ public/                     font locali, fonts.css, favicon, manifest.webmanifes
 
 src/game/
   game.ts                   loop, passi fissi, contatti, punteggio, giri, regia UI
+  ai.ts                     griglia di partenza e pilota automatico delle rivali
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                  circuito a otto, ribbon, barriere, ponte, gantry, collider statici
+  track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider statici
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri
   car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri
   car-model.ts              geometria procedurale auto, pannelli, materiali, ruote, roll-bar
@@ -57,12 +58,16 @@ src/game/
   camera.ts                 inseguimento, menu, regia slow-motion
   slowmo.ts                 curva temporale del rallentatore (testata)
   input.ts                  tastiera e stato touch con assi smorzati
+  performance.ts            scala iniziale e risoluzione adattiva (testata)
   touch.ts                  comandi touch multi-dito e rilevamento dispositivo
   ui.ts                     aggiornamento DOM/HUD e pulsanti
   textures.ts               texture procedurali canvas
   math.ts                   helper numerici e formattazione
 tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
 tests/input.test.ts         test unitari su input touch e smorzamento assi
+tests/ai.test.ts            test unitari su griglia di partenza e sterzo IA
+tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
+tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -70,15 +75,18 @@ docs/screenshots/           screenshot usati nel README (versionati)
 
 1. `main.ts` inizializza Rapier e i font, poi crea `Game` e avvia il loop.
 2. `Game.frame()` accumula tempo reale × `director.timeScale` e chiama
-   `fixedUpdate()` a passi fissi di `1/120` s (massimo 8 passi per frame).
+   `fixedUpdate()` a passi fissi di `1/120` s (massimo 8 passi per frame). Il delta
+   reale è limitato a `MAX_REAL_DT = 8 / 120 s`, così la simulazione resta in tempo
+   reale fino a ~15 fps.
 3. `fixedUpdate()` esegue in ordine:
-   - `car.preStep()` → controlli, forze, `vehicle.updateVehicle()`
+   - `rival.ai.update(dt)` e `rival.car.preStep()` per ogni auto rivale
+   - `car.preStep()` del giocatore → controlli, forze, `vehicle.updateVehicle()`
    - `world.step(eventQueue)`
-   - `car.postStep()` → sync grafico, ruote, telemetria, effetti continui
-   - `processContactEvents()` → legge gli eventi di forza e accumula `ContactBurst`
+   - `car.postStep()` del giocatore e di ogni rivale → sync grafico, ruote, telemetria
+   - `processContactEvents()` → legge gli eventi di forza di tutte le auto e accumula `ContactBurst`
    - `finalizeContactBursts()` → applica danni, punteggio, audio, slow-motion
-   - `updateProgress()` → giri, checkpoint, settori
-   - `updateRecoveryCheck()` → recupero automatico se ribaltata o caduta
+   - `updateProgress()` → giri, checkpoint, settori del giocatore
+   - `updateRecoveryCheck()` → recupero automatico del giocatore se ribaltato o caduto
 4. `director.update()` lavora in tempo reale: gestisce camera, shake e `timeScale`.
 5. `Game.frame()` aggiorna effetti, detriti, HUD, audio e ambiente, poi renderizza
    (composer con bloom in qualità alta, render diretto in qualità prestazioni).
@@ -90,8 +98,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - Non cambiare il passo fisso (`PHYSICS_STEP = 1/120`) senza rivedere tuning e test.
 - Le ruote usano `QueryFilterFlags.EXCLUDE_SENSORS` e gruppi di collisione che
   colpiscono solo il mondo (`RAY_GROUPS`); non far interagire i ray-cast con detriti o vetri.
-- I contatti dell'auto sono letti da `EventQueue.drainContactForceEvents`; solo i
-  collider statici mappati in `Track.staticSurfaces` (`wall`, `pillar`) generano danni.
+- I contatti delle auto sono letti da `EventQueue.drainContactForceEvents`. Generano
+  danni i collider statici mappati in `Track.staticSurfaces` (`wall`, `pillar`) e gli
+  urti tra auto diverse (`COLLISION.CAR` è incluso nel filtro dei collider auto).
   I contatti con `road`, detriti o vetri vanno ignorati.
 - **Punto d'impatto:** va congelato nello spazio locale dell'auto *al momento
   dell'urto* (vedi `processContactEvents` → `burst.lx/ly/lz`). Non riconvertire un
@@ -106,6 +115,32 @@ docs/screenshots/           screenshot usati nel README (versionati)
   Rapier persistono tra i passi se non vengono azzerate.
 - I corpi dell'auto hanno `setCanSleep(false)` e CCD attivo; i detriti hanno limiti
   di conteggio e TTL in `DebrisSystem`.
+
+### Crash derby, griglia e IA
+
+- La pista è piatta e i due rami dell'otto si incrociano a raso al centro
+  (`TRACK.CROSSING_US` = 0.25 e 0.75). Non reintrodurre il cavalcavia: barriere,
+  cordoli, linee, ghiaia e collider dei muri vanno aperti attorno a
+  `TRACK.CROSSING_CLEAR_RADIUS`; le piastre d'asfalto coprono la sovrapposizione dei
+  nastri senza z-fighting.
+- La griglia è definita in `ai.ts` (`START_GRID`, `gridSlot`): 6 slot, due colonne
+  sfalsate, giocatore nello slot 5 (ultima fila, `u = TRACK.SPAWN_U = 0.96`). Le
+  rivali occupano gli slot 0–4. `Game.resetSession()` ripara e riposiziona tutte le
+  auto nella stessa griglia e resetta gli assi; `Car.postStep(0, idle)` sincronizza
+  subito la telemetria a zero.
+- Ogni rivale è una vera `Car` (stessa fisica a ray-cast, stessi danni) con `id`,
+  `paintColor` e `skidOffset` distinti. Il pilota automatico `AIDriver` segue la
+  pista con offset/ritmo personali, usa `Track.curvature` per rallentare in curva e
+  recupera se ribaltato, bloccato o contro-mano. Il progresso usa `nearest` con hint
+  per non saltare di ramo all'incrocio.
+- `steerToPoint()` e `gridSlot()` sono funzioni pure testate in `tests/ai.test.ts`.
+  Lo sterzo positivo è a destra; non invertire la convenzione.
+- I `ContactBurst` sono per auto (`carIndex`) e per sorgente (`wall`, `pillar`, `car`
+  con `otherCarIndex`). I danni si applicano a tutte le auto; punteggio, shake,
+  lampi e regia slow-motion solo al giocatore (`carIndex === 0`). L'audio degli urti
+  tra rivali è ridotto e riprodotto una sola volta per collisione.
+- `debugCrash()` parcheggia le rivali lontano dalla zona di prova con reazione alta,
+  così i test di crash del giocatore restano deterministici.
 
 ### Deformazione e detriti
 
@@ -123,6 +158,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `repair()` ripristina pannelli, parti, vetri, colori, maschera di danno e
   riaggancia le mesh al gruppo auto. Non dimenticare di rimuovere i detriti con
   `removeBySource` / `removeByMesh`.
+- Gli id sorgente dei detriti sono prefissati con `Car.id` (`player:`, `rival-1:`…):
+  non usare `panel.id`/`part.id` nudi, altrimenti il ripristino di un'auto
+  cancellerebbe i detriti delle altre.
 - Le schegge di vetro sono geometrie temporanee (`disposeGeometry: true`); i
   pannelli e le parti originali **non** vanno mai eliminati con `dispose()`.
 - I vetri si frantumano per vicinanza diretta o per propagazione dell'urto
@@ -135,10 +173,19 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - La regia sceglie tra `orbit`, `low`, `crane`, `close` in `CameraDirector.trigger()`.
   Per gli urti laterali la camera deve stare dal lato dell'impatto (la parte lesa
   deve essere visibile); non reintrodurre `low` per gli urti laterali senza verifica.
-- Il cooldown evita rallentatori continui. Un urto lieve non deve attivare la regia
-  se non ci sono detriti, vetri rotti o danno critico.
+- Il cooldown evita rallentatori continui: dopo una regia resta
+  `slowMoDuration + 3.2` s (`CINEMA_COOLDOWN_AFTER` in `camera.ts`).
+- L'attivazione è decisa dalla funzione pura `shouldTriggerSlowMo()` in `slowmo.ts`
+  (testata in `tests/slowmo.test.ts`): sotto 3.1 non scatta mai; tra 3.1 e 3.6 serve
+  un distacco (`detachSeverity = 3.1`) o un vetro rotto (`glassSeverity = 3.4`);
+  oltre 3.6 (`directSeverity`) scatta anche senza detriti. Non abbassare queste
+  soglie senza rivedere test e bilanciamento.
+- Il rallentatore è disattivabile da menu/pausa (`#menu-slowmo`, `#pause-slowmo`,
+  chiave `otto.slowmo.v1`, default attivo) e via `__otto.setSlowMo(bool)`.
+  Spegnendolo va chiamato `director.cancelCinema()` e pulita la didascalia cinema;
+  con il flag off `resolveBurst()` non deve mai attivare la regia.
 - La camera non deve mai scendere sotto il piano stradale: usare
-  `track.groundHeightNear(pos, referenceGroundY)` per gestire il cavalcavia.
+  `track.groundHeightNear(pos, referenceGroundY)` per gestire eventuali dislivelli.
 - `director.debugNextShot` serve solo ai collaudi automatici; non usarlo nel gameplay.
 
 ### Grafica, materiali, UI
@@ -150,6 +197,17 @@ docs/screenshots/           screenshot usati nel README (versionati)
   attributi, aggiornare `buildGridGeometry`, `deformPanel` e `repair`.
 - Le ruote sono figlie di `carGroup`; gli indicatori di direzione/sterzo sono
   aggiornati in `car.updateWheelVisuals()`.
+- Prestazioni auto: in `car-model.ts` le parti statiche sono accumulate per
+  materiale (`staticBatches`) e unite in un'unica mesh, mentre cerchio+razze+mozzo
+  formano una sola mesh per ruota. Non tornare a una mesh per ogni dettaglio: con 6
+  auto le draw call triplicherebbero. Pannelli deformabili, parti staccabili e vetri
+  restano mesh separate perché devono potersi deformare/staccare.
+- Prestazioni dispositivo (`performance.ts`): sotto 4 core o 3 GB si disattiva
+  l'MSAA del contesto WebGL e la qualità `Prestazioni` parte a 0.72×; con 6 core o
+  4 GB parte a 0.85×. In gioco la risoluzione scende di 0.1× se gli FPS restano
+  sotto 42 per 2 s e risale di 0.05× se restano sopra 56 per 5 s (min 0.6×, max 1×).
+  La risoluzione adattiva si applica solo alla qualità `Prestazioni`. Le funzioni
+  pure sono testate in `tests/performance.test.ts`.
 - Il menu, l'HUD e la pausa sono in `index.html` + `styles.css` + `ui.ts`. Le
   classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
   `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
@@ -175,6 +233,8 @@ docs/screenshots/           screenshot usati nel README (versionati)
   rilascio in `input.ts`) e angolo ruote (`18`/`20` in `car.ts`). Insieme danno
   circa metà sterzata in 100 ms: non riportarli ai vecchi valori lenti (5.6/6.2)
   senza una verifica esplicita della reattività.
+- L'acceleratore in `input.ts` usa `damp` 18 in pressione e 16 al rilascio (~83% in
+  100 ms): non riportarlo al vecchio 7/11, che rendeva l'acceleratore touch lento.
 - `TouchControls` traccia i pointer per `pointerId`: ogni pulsante di guida deve
   restare premuto insieme agli altri (multi-touch) e rilasciare su `pointerup`,
   `pointercancel`, `lostpointercapture`, blur e `visibilitychange`.
@@ -228,9 +288,11 @@ yarn test
 ```
 
 I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
-`pickShardsByProximity`), helper di tempo, curva slow-motion e input touch
-(`tests/input.test.ts`). Aggiungete test per ogni nuova funzione pura; evitare
-test che dipendono da WebGL o DOM.
+`pickShardsByProximity`), helper di tempo, curva e soglie slow-motion
+(`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo IA
+(`tests/ai.test.ts`) e risoluzione adattiva (`tests/performance.test.ts`).
+Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o
+DOM.
 
 ### Collaudo rapido nel browser
 
@@ -242,6 +304,7 @@ __otto.crash(110, 1, 25, -2.2, 0.968)           // auto lanciata verso il murett
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setQuality("high"); __otto.setQuality("low")
+__otto.setSlowMo(false)                         // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                   // forza/disattiva l'interfaccia touch
 ```
 
@@ -263,7 +326,7 @@ simulati anche `director.update`, `effects.update` e `debris.update`.
 Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 
 1. Due giri puliti con guida automatizzata prudente: checkpoint, cronometro e
-   passaggio sul cavalcavia devono funzionare senza falsi urti.
+   passaggio sull'incrocio centrale devono funzionare senza falsi urti.
 2. Urto lieve (circa 25–30 km/h): solo ammaccature, nessun distacco, niente slow-motion.
 3. Urto laterale a 100–120 km/h: pannello e vetro si staccano, la camera mostra il lato colpito.
 4. Urto frontale ad alta velocità: cofano/paraurti si deformano e si staccano,
@@ -273,6 +336,11 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
    verticale con pausa automatica e nessun comando sotto l'overlay.
 7. PWA: installazione disponibile, avvio offline dopo il primo caricamento,
    schermo intero da menu/pausa e uscita con `F` o gesture di sistema.
+8. Crash derby: tutte le rivali partono dalla griglia, completano giri senza
+   bloccarsi, si scontrano fisicamente tra loro e col giocatore, danneggiano e
+   vengono riparate/riposizionate al reset; `__otto.state().rivals` le riepiloga.
+9. Rallentatore: toggle in menu/pausa persistente; da spento nessun crash attiva
+   cinema o timeScale < 1; da acceso le soglie ridotte evitano regie sui urti lievi.
 
 ## Convenzioni di stile
 
