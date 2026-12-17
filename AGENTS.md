@@ -164,6 +164,10 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `InputController` fonde tastiera e stato touch (`setTouchState` /
   `clearTouchState`). Nel loop si campiona sempre `input.sample()`, senza leggere
   direttamente il DOM.
+- Lo sterzo ha due filtri di reattività: input (`damp` 16 in ingresso, 20 al
+  rilascio in `input.ts`) e angolo ruote (`18`/`20` in `car.ts`). Insieme danno
+  circa metà sterzata in 100 ms: non riportarli ai vecchi valori lenti (5.6/6.2)
+  senza una verifica esplicita della reattività.
 - `TouchControls` traccia i pointer per `pointerId`: ogni pulsante di guida deve
   restare premuto insieme agli altri (multi-touch) e rilasciare su `pointerup`,
   `pointercancel`, `lostpointercapture`, blur e `visibilitychange`.

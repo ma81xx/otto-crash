@@ -231,7 +231,8 @@ export class Car {
     // invertiamo il segno per far corrispondere input.steer > 0 alla destra.
     const maxSteer = lerp(0.54, 0.078, smoothstep(0, 46, Math.abs(forwardSpeed)));
     const steerTarget = -clamp(input.steer, -1, 1) * maxSteer;
-    const steerRate = Math.abs(input.steer) < 0.02 ? 8.5 : 6.2;
+    // Insieme al filtro dell'input, ~50% di sterzata in 100 ms senza scatti.
+    const steerRate = Math.abs(input.steer) < 0.02 ? 20 : 18;
     this.steerActual = damp(this.steerActual, steerTarget, steerRate, dt);
 
     const handbrake = input.handbrake;

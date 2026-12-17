@@ -109,7 +109,8 @@ export class InputController {
 
     this.throttle = damp(this.throttle, throttleTarget, throttleTarget > this.throttle ? 7 : 11, dt);
     this.brake = damp(this.brake, brakeTarget, brakeTarget > this.brake ? 10 : 12, dt);
-    this.steer = damp(this.steer, steerTarget, steerTarget !== 0 ? 5.6 : 8.5, dt);
+    // Sterzo digitale reattivo: ~80% in 100 ms in ingresso, ritorno rapido al centro.
+    this.steer = damp(this.steer, steerTarget, steerTarget !== 0 ? 16 : 20, dt);
 
     return {
       throttle: clamp(this.throttle, 0, 1),

@@ -77,4 +77,18 @@ describe("input touch", () => {
     run(input, 240);
     expect(input.sample(STEP).steer).toBeCloseTo(1, 3);
   });
+
+  it("lo sterzo è reattivo: ~80% in 100 ms e quasi azzerato 200 ms dopo il rilascio", () => {
+    const input = new InputController();
+    input.setTouchState({ right: true });
+    run(input, 11);
+    const pressed = input.sample(STEP); // 12 passi = 100 ms
+    expect(pressed.steer).toBeGreaterThan(0.78);
+    expect(pressed.steer).toBeLessThan(0.82);
+
+    input.clearTouchState();
+    run(input, 23);
+    const released = input.sample(STEP); // 24 passi = 200 ms
+    expect(released.steer).toBeLessThan(0.02);
+  });
 });
