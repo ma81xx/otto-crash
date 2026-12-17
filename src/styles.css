@@ -1569,8 +1569,8 @@ kbd {
 .app.is-touch .touch-controls {
   /* Margini più ampi dal bordo: evita le zone delle gesture di sistema Android. */
   --edge-x: clamp(26px, 3.4vw, 36px);
-  --edge-y: clamp(14px, 3vh, 24px);
-  --edge-y: clamp(14px, 3dvh, 24px);
+  --edge-y: clamp(32px, 5vh, 44px);
+  --edge-y: clamp(32px, 5dvh, 44px);
   --gap: clamp(7px, 1.6vh, 12px);
   --gap: clamp(7px, 1.6dvh, 12px);
   --steer-w: clamp(82px, 23vh, 106px);
