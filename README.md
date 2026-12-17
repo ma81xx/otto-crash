@@ -40,11 +40,12 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
 | Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
 | Scegliere il meteo | pulsanti `METEO`: `SOLE`, `NOTTE`, `PIOGGIA` in menu o pausa | stessi pulsanti in menu o pausa |
+| Guardare l'auto | — | trascina in un'area libera da controlli (torna in inseguimento al rilascio) |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 | Nuova gara (a fine gara) | `Invio` o `NUOVA GARA` | tocca `NUOVA GARA` |
 
-I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo insieme; il freno a mano resta solo da tastiera (`Spazio`). Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
+I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo insieme; il freno a mano resta solo da tastiera (`Spazio`). Trascinando il dito in un'area libera dello schermo (non sui pulsanti) puoi ruotare la visuale attorno all'auto, anche mentre guidi con un altro dito; al rilascio la camera torna dolcemente in inseguimento. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
 
 ## Cosa c'è nel gioco
 
@@ -97,7 +98,7 @@ src/game/
   debris.ts                pool di detriti rigidi con limiti e scadenze
   effects.ts               particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, gomme
   audio.ts                 sintesi Web Audio
-  camera.ts                inseguimento, menu, regia slow-motion
+  camera.ts                inseguimento, orbita touch attorno all'auto, menu, regia slow-motion
   slowmo.ts                curva temporale del rallentatore
   input.ts                 tastiera e stato touch con assi smorzati
   performance.ts           scala iniziale e risoluzione adattiva per device modesti
@@ -113,6 +114,7 @@ tests/race.test.ts         test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
+tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 ```
 
 ## Note tecniche

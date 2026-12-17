@@ -468,6 +468,10 @@ export class Game {
       onCamera: () => this.cycleCamera(),
       onRecover: () => this.recoverCar(false),
       onPause: () => this.pauseGame(),
+      onLookDrag: (dx, dy) => {
+        if (this.state === "playing") this.director.addLookDelta(dx, dy);
+      },
+      onLookEnd: () => this.director.endLookDrag(),
     });
     this.applyTouchMode(prefersTouchControls());
 

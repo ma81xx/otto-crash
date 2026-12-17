@@ -58,7 +58,7 @@ src/game/
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
   effects.ts                particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, segni di gomma
   audio.ts                  sintesi Web Audio
-  camera.ts                 inseguimento, menu, regia slow-motion
+  camera.ts                 inseguimento, orbita touch, menu, regia slow-motion
   slowmo.ts                 curva temporale del rallentatore (testata)
   input.ts                  tastiera e stato touch con assi smorzati
   performance.ts            scala iniziale e risoluzione adattiva (testata)
@@ -75,6 +75,7 @@ tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
+tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -275,6 +276,16 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - La camera non deve mai scendere sotto il piano stradale: usare
   `track.groundHeightNear(pos, referenceGroundY)` per gestire eventuali dislivelli.
 - `director.debugNextShot` serve solo ai collaudi automatici; non usarlo nel gameplay.
+- Orbita touch attorno all'auto: `CameraDirector.addLookDelta(dx, dy)` / `endLookDrag()`
+  usano `dragLookOffset()` e `recenterLookOffset()` (pure, testate in
+  `tests/camera-look.test.ts`). Il trascinamento modifica `lookYaw` (max ±π) e
+  `lookPitch` (limitato tra `CAMERA_LOOK.MIN_PITCH` e `MAX_PITCH`; asse Y invertito:
+  trascinare in basso alza la camera), ruota camera e punto osservato attorno a un
+  perno sul telaio così l'auto resta inquadrata, e al rilascio torna in inseguimento
+  con smorzamento lento (`RETURN_RATE = 4.0`). Non usarla durante cinema/menu:
+  `trigger()`, `snapToChase()`, `cancelCinema()`, `resetForSession()` e la camera menu
+  azzerano l'orbita. La camera non deve mai scendere sotto il piano stradale dopo
+  l'orbita (`groundHeightNear` + margine).
 
 ### Grafica, materiali, UI
 
@@ -342,6 +353,11 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - Il freno a mano non ha pulsante touch (rimosso su richiesta): resta solo da tastiera
   (`Spazio`) in `InputController.sample()`. Non reintrodurre `.touch-handbrake` né
   `handbrake` in `TouchDriveState`/`touch.ts` senza richiesta.
+- Look touch: `TouchControls` ascolta `pointerdown/move/up/cancel/lostpointercapture`
+  sul canvas `#game` (solo quando `enabled`). Un pointer iniziato in un'area libera
+  dal canvas (non su un pulsante) diventa `lookPointer` e invia `onLookDrag(dx, dy)`
+  al direttore; `releaseAll()` e la fine del pointer chiamano `onLookEnd()`. Non deve
+  interferire con i pointer dei pulsanti di guida (multi-touch: gas + sguardo insieme).
 - I comandi touch compaiono con `.app.is-touch`; il rilevamento è in
   `prefersTouchControls()` (`?touch=1` / `?touch=0` forzano la scelta nel collaudo).
 - In verticale su touch `#rotate-hint` copre il gioco e `Game.onResize` mette in
@@ -398,8 +414,9 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 (`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo e abilità IA
 (`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
-(`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`)
-e countdown di partenza (`tests/countdown.test.ts`).
+(`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`),
+countdown di partenza (`tests/countdown.test.ts`) e orbita touch della telecamera
+(`tests/camera-look.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
@@ -444,6 +461,9 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 5. Pausa, ripresa, riavvio sessione, recupero auto (`R`), cambio qualità e muting audio.
 6. Su touch: gas, freno e sterzo insieme (senza pulsante freno a mano), pausa/ripresa,
    rotazione in verticale con pausa automatica e nessun comando sotto l'overlay.
+   Trascinando in un'area libera la visuale orbita attorno all'auto (anche con un dito
+   su GAS/FRENO), resta sopra il piano stradale e al rilascio torna in inseguimento;
+   un trascinamento iniziato su un pulsante non deve muovere la camera.
 7. PWA: installazione disponibile, avvio offline dopo il primo caricamento,
    schermo intero da menu/pausa e uscita con `F` o gesture di sistema.
 8. Crash derby: tutte le rivali partono dalla griglia, completano giri senza

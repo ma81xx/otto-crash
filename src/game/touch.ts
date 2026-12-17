@@ -11,6 +11,10 @@ export interface TouchControlsHandlers {
   onCamera: () => void;
   onRecover: () => void;
   onPause: () => void;
+  /** Trascinamento in un'area libera: orbita la visuale attorno all'auto. */
+  onLookDrag: (dx: number, dy: number) => void;
+  /** Rilascio del dito che stava orbitando la visuale. */
+  onLookEnd: () => void;
 }
 
 function isDriveAction(value: string | undefined): value is DriveAction {
@@ -41,6 +45,7 @@ export function prefersTouchControls(): boolean {
  */
 export class TouchControls {
   private readonly root: HTMLElement;
+  private readonly canvas: HTMLCanvasElement;
   private readonly driveButtons: Array<{ button: HTMLButtonElement; action: DriveAction }> = [];
   private readonly commandButtons: Array<{ button: HTMLButtonElement; command: TouchCommand }> = [];
   private readonly pointers = new Map<number, { action: DriveAction; button: HTMLButtonElement }>();
@@ -52,11 +57,17 @@ export class TouchControls {
   };
   private enabled = false;
   private abort: AbortController | null = null;
+  private lookPointer: number | null = null;
+  private lookLastX = 0;
+  private lookLastY = 0;
 
   constructor(private readonly handlers: TouchControlsHandlers) {
     const root = document.getElementById("touch-controls");
     if (!root) throw new Error("Elemento UI mancante: #touch-controls");
     this.root = root;
+    const canvas = document.getElementById("game");
+    if (!(canvas instanceof HTMLCanvasElement)) throw new Error("Canvas di gioco non trovato");
+    this.canvas = canvas;
 
     for (const button of root.querySelectorAll<HTMLButtonElement>("[data-touch-action]")) {
       const action = button.dataset.touchAction;
@@ -81,6 +92,16 @@ export class TouchControls {
 
   /** Rilascia tutti i tocchi attivi (pausa, recupero, cambio di orientamento). */
   releaseAll(): void {
+    if (this.lookPointer !== null) {
+      const pointerId = this.lookPointer;
+      this.lookPointer = null;
+      try {
+        this.canvas.releasePointerCapture(pointerId);
+      } catch {
+        // Il pointer era già stato rilasciato.
+      }
+      this.handlers.onLookEnd();
+    }
     for (const active of this.pointers.values()) active.button.classList.remove("is-pressed");
     this.pointers.clear();
     for (const action of DRIVE_ACTIONS) this.counts[action] = 0;
@@ -108,6 +129,14 @@ export class TouchControls {
     window.addEventListener("pointerup", (e) => this.releasePointer(e.pointerId), { signal });
     window.addEventListener("pointercancel", (e) => this.releasePointer(e.pointerId), { signal });
     this.root.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+
+    // Trascinamento in area libera (canvas): orbita la visuale attorno all'auto.
+    // I pulsanti sono elementi separati sopra il canvas, quindi non attivano il look.
+    this.canvas.addEventListener("pointerdown", (e) => this.lookDown(e), { signal });
+    this.canvas.addEventListener("pointermove", (e) => this.lookMove(e), { signal });
+    this.canvas.addEventListener("pointerup", (e) => this.lookUp(e), { signal });
+    this.canvas.addEventListener("pointercancel", (e) => this.lookUp(e), { signal });
+    this.canvas.addEventListener("lostpointercapture", (e) => this.lookUp(e), { signal });
 
     for (const { button, action } of this.driveButtons) {
       button.addEventListener(
@@ -157,6 +186,36 @@ export class TouchControls {
   private detach(): void {
     this.abort?.abort();
     this.abort = null;
+  }
+
+  private lookDown(e: PointerEvent): void {
+    if (!this.enabled || this.lookPointer !== null) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    this.lookPointer = e.pointerId;
+    this.lookLastX = e.clientX;
+    this.lookLastY = e.clientY;
+    try {
+      this.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Fallback: pointermove/pointerup sul canvas continuano a funzionare.
+    }
+  }
+
+  private lookMove(e: PointerEvent): void {
+    if (e.pointerId !== this.lookPointer) return;
+    const dx = e.clientX - this.lookLastX;
+    const dy = e.clientY - this.lookLastY;
+    this.lookLastX = e.clientX;
+    this.lookLastY = e.clientY;
+    if (dx === 0 && dy === 0) return;
+    e.preventDefault();
+    this.handlers.onLookDrag(dx, dy);
+  }
+
+  private lookUp(e: PointerEvent): void {
+    if (e.pointerId !== this.lookPointer) return;
+    this.lookPointer = null;
+    this.handlers.onLookEnd();
   }
 
   private releasePointer(pointerId: number): void {

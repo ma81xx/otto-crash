@@ -69,6 +69,40 @@ const CHASE_MODES: ChaseMode[] = [
 const UP = new THREE.Vector3(0, 1, 0);
 const CINEMA_COOLDOWN_AFTER = 3.2;
 
+export const CAMERA_LOOK = {
+  /** Sensibilità del trascinamento touch (radianti per pixel). */
+  YAW_SENSITIVITY: 0.0095,
+  PITCH_SENSITIVITY: 0.005,
+  MIN_PITCH: -0.28,
+  MAX_PITCH: 0.55,
+  /** Velocità con cui la visuale torna in inseguimento al rilascio (più bassa = più lenta). */
+  RETURN_RATE: 4.0,
+} as const;
+
+export interface LookOffset {
+  yaw: number;
+  pitch: number;
+}
+
+/** Applica un trascinamento (px) all'orbita libera attorno all'auto, con limiti. */
+export function dragLookOffset(current: LookOffset, dx: number, dy: number): LookOffset {
+  return {
+    yaw: clamp(current.yaw - dx * CAMERA_LOOK.YAW_SENSITIVITY, -Math.PI, Math.PI),
+    // Asse Y invertito: trascinando verso il basso la camera si alza.
+    pitch: clamp(
+      current.pitch + dy * CAMERA_LOOK.PITCH_SENSITIVITY,
+      CAMERA_LOOK.MIN_PITCH,
+      CAMERA_LOOK.MAX_PITCH,
+    ),
+  };
+}
+
+/** Ritorno esponenziale verso l'inseguimento quando il dito non sta trascinando. */
+export function recenterLookOffset(value: number, dt: number): number {
+  if (Math.abs(value) <= 0.0005) return 0;
+  return damp(value, 0, CAMERA_LOOK.RETURN_RATE, dt);
+}
+
 export class CameraDirector {
   readonly camera: THREE.PerspectiveCamera;
   timeScale = 1;
@@ -92,6 +126,13 @@ export class CameraDirector {
   debugNextShot: ShotType | null = null;
   private lastLook = new THREE.Vector3();
   private rng = mulberry32(4913);
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private lookDragging = false;
+  private lookPivot = new THREE.Vector3();
+  private lookRelPos = new THREE.Vector3();
+  private lookRelLook = new THREE.Vector3();
+  private lookAxis = new THREE.Vector3();
 
   private v1 = new THREE.Vector3();
   private v2 = new THREE.Vector3();
@@ -121,6 +162,26 @@ export class CameraDirector {
     return CHASE_MODES[this.chaseIndex].name;
   }
 
+  /** Orbita libera attorno all'auto durante un trascinamento touch (dx, dy in pixel). */
+  addLookDelta(dx: number, dy: number): void {
+    if (this.cinemaActive || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    this.lookDragging = true;
+    const next = dragLookOffset({ yaw: this.lookYaw, pitch: this.lookPitch }, dx, dy);
+    this.lookYaw = next.yaw;
+    this.lookPitch = next.pitch;
+  }
+
+  /** Fine del trascinamento: la camera torna dolcemente dietro l'auto. */
+  endLookDrag(): void {
+    this.lookDragging = false;
+  }
+
+  private resetLook(): void {
+    this.lookYaw = 0;
+    this.lookPitch = 0;
+    this.lookDragging = false;
+  }
+
   addShake(amount: number): void {
     this.shake = Math.max(this.shake, Math.min(0.6, amount));
   }
@@ -137,6 +198,7 @@ export class CameraDirector {
     if (!this.canTrigger()) return false;
     this.cinemaActive = true;
     this.cinemaElapsed = 0;
+    this.resetLook();
 
     const candidates: ShotType[] =
       ctx.severity >= 5.2
@@ -198,6 +260,7 @@ export class CameraDirector {
     this.shot = null;
     this.slowMo = 0;
     this.timeScale = 1;
+    this.resetLook();
     this.computeChaseTarget(ctx, this.v1, this.v2);
     this.camPos.copy(this.v1);
     this.camTarget.copy(this.v2);
@@ -217,6 +280,7 @@ export class CameraDirector {
     this.timeScale = 1;
     this.cinemaElapsed = 0;
     this.initialized = false;
+    this.resetLook();
   }
 
   /** Azzera lo stato della regia quando si ricomincia una sessione. */
@@ -231,6 +295,7 @@ export class CameraDirector {
     this.shake = 0;
     this.lastShot = null;
     this.initialized = false;
+    this.resetLook();
   }
 
   private chaseFov(ctx: CameraContext): number {
@@ -261,6 +326,34 @@ export class CameraDirector {
     outLook.addScaledVector(ctx.carVelocity, 0.03);
   }
 
+  private updateLookRecenter(realDt: number): void {
+    if (this.lookDragging) return;
+    this.lookYaw = recenterLookOffset(this.lookYaw, realDt);
+    this.lookPitch = recenterLookOffset(this.lookPitch, realDt);
+  }
+
+  /**
+   * Orbita libera attorno all'auto: ruota posizione e punto osservato attorno a un
+   * perno sul telaio, così l'auto resta inquadrata mentre si guarda di lato o da davanti.
+   */
+  private applyLookOrbit(ctx: CameraContext, outPos: THREE.Vector3, outLook: THREE.Vector3): void {
+    if (Math.abs(this.lookYaw) < 1e-4 && Math.abs(this.lookPitch) < 1e-4) return;
+    const pivot = this.lookPivot.copy(ctx.carPos).addScaledVector(UP, 0.45);
+    const relPos = this.lookRelPos.copy(outPos).sub(pivot);
+    const relLook = this.lookRelLook.copy(outLook).sub(pivot);
+    relPos.applyAxisAngle(UP, this.lookYaw);
+    relLook.applyAxisAngle(UP, this.lookYaw);
+    if (Math.abs(this.lookPitch) > 1e-4) {
+      const axis = this.lookAxis.set(1, 0, 0).applyAxisAngle(UP, this.lookYaw);
+      relPos.applyAxisAngle(axis, this.lookPitch);
+      relLook.applyAxisAngle(axis, this.lookPitch);
+    }
+    outPos.copy(pivot).add(relPos);
+    outLook.copy(pivot).add(relLook);
+    const floor = this.track.groundHeightNear(outPos, ctx.carPos.y - 0.5);
+    outPos.y = Math.max(outPos.y, floor + 0.55);
+  }
+
   private applyCamera(pos: THREE.Vector3, look: THREE.Vector3, fov: number): void {
     this.camera.position.copy(pos);
     this.camera.lookAt(look);
@@ -285,6 +378,7 @@ export class CameraDirector {
       this.timeScale = 1;
       this.slowMo = 0;
       this.cinemaActive = false;
+      this.resetLook();
       outPos = this.v1;
       outLook = this.v2;
       const angle = Math.sin(this.time * 0.11) * 0.2;
@@ -358,7 +452,9 @@ export class CameraDirector {
     this.slowMo = 0;
     outPos = this.v1;
     outLook = this.v2;
+    this.updateLookRecenter(realDt);
     this.computeChaseTarget(ctx, outPos, outLook);
+    this.applyLookOrbit(ctx, outPos, outLook);
     outFov = this.chaseFov(ctx);
     if (!this.initialized) {
       this.camPos.copy(outPos);
