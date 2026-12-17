@@ -385,6 +385,18 @@ export class GameAudio {
     this.tone({ type: "triangle", freq: 660, endFreq: 880, duration: 0.07, gain: 0.06, attack: 0.003 });
   }
 
+  /** Segnale del countdown di partenza: tre bip brevi e uno più lungo per il via. */
+  countdownBeep(final = false): void {
+    if (!this.ctx) return;
+    if (final) {
+      this.tone({ type: "triangle", freq: 990, duration: 0.38, gain: 0.16, attack: 0.006 });
+      this.tone({ type: "square", freq: 660, duration: 0.3, gain: 0.055, attack: 0.006 });
+    } else {
+      this.tone({ type: "triangle", freq: 660, duration: 0.16, gain: 0.14, attack: 0.004 });
+      this.tone({ type: "square", freq: 330, duration: 0.1, gain: 0.045, attack: 0.004 });
+    }
+  }
+
   private playSlowMoIn(): void {
     this.noiseBurst({ duration: 0.55, gain: 0.15, type: "bandpass", frequency: 3800, endFrequency: 280, q: 1.1, attack: 0.05, destination: this.master });
     this.tone({ type: "sine", freq: 128, endFreq: 38, duration: 0.62, gain: 0.25, attack: 0.04, destination: this.master });

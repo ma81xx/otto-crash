@@ -435,6 +435,87 @@ kbd {
   }
 }
 
+/* Countdown di partenza */
+
+.countdown {
+  position: absolute;
+  top: 43%;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 0.16s ease,
+    visibility 0.16s ease;
+}
+
+.countdown.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.countdown-kicker,
+.countdown-note {
+  font-family: var(--body);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
+}
+
+.countdown-label {
+  font-family: var(--display);
+  font-size: clamp(104px, 20vh, 172px);
+  font-size: clamp(104px, 20dvh, 172px);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 0.82;
+  color: var(--accent-gold);
+  text-shadow:
+    0 10px 44px rgba(0, 0, 0, 0.55),
+    0 0 38px rgba(255, 91, 31, 0.34);
+}
+
+.countdown-label.is-pop {
+  animation: countdown-pop 0.42s var(--ease-out);
+}
+
+.countdown.is-go .countdown-label {
+  color: var(--good);
+  text-shadow:
+    0 10px 44px rgba(0, 0, 0, 0.55),
+    0 0 42px rgba(86, 217, 142, 0.55);
+}
+
+.countdown.is-go .countdown-note {
+  color: var(--good);
+}
+
+@keyframes countdown-pop {
+  0% {
+    opacity: 0;
+    transform: scale(1.34);
+  }
+  28% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* Danni e integrità compatti */
 
 .hud-top-right {
@@ -1773,6 +1854,14 @@ kbd {
   height: 15px;
 }
 
+/* In partenza il countdown resta libero: camera e recupero compaiono dopo il via. */
+.app.is-countdown .touch-actions [data-touch-command="camera"],
+.app.is-countdown .touch-actions [data-touch-command="recover"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* HUD compatta per lasciare spazio ai comandi */
 
 .app.is-touch .timing-card {
@@ -1876,6 +1965,21 @@ kbd {
   padding: 5px 14px 5px 12px;
   font-size: clamp(14px, 3.4vh, 18px);
   font-size: clamp(14px, 3.4dvh, 18px);
+}
+
+.app.is-touch .countdown {
+  top: 49%;
+}
+
+.app.is-touch .countdown-label {
+  font-size: clamp(68px, 28vh, 112px);
+  font-size: clamp(68px, 28dvh, 112px);
+}
+
+.app.is-touch .countdown-kicker,
+.app.is-touch .countdown-note {
+  font-size: 8px;
+  letter-spacing: 0.18em;
 }
 
 /* Indicatore unico in alto al centro: contagiri + velocità + marcia */

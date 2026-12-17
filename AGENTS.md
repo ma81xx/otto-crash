@@ -46,6 +46,7 @@ src/game/
   game.ts                   loop, passi fissi, contatti, punteggio, giri, regia UI
   ai.ts                     griglia di partenza e pilota automatico delle rivali
   race.ts                   giri di gara, progresso continuo e classifica (testata)
+  countdown.ts              fasi e tempi del countdown di partenza (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
   track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider, pozze
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
@@ -73,6 +74,7 @@ tests/performance.test.ts   test unitari su risoluzione adattiva e device modest
 tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
+tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -82,7 +84,8 @@ docs/screenshots/           screenshot usati nel README (versionati)
 2. `Game.frame()` accumula tempo reale × `director.timeScale` e chiama
    `fixedUpdate()` a passi fissi di `1/120` s (massimo 8 passi per frame). Il delta
    reale è limitato a `MAX_REAL_DT = 8 / 120 s`, così la simulazione resta in tempo
-   reale fino a ~15 fps.
+   reale fino a ~15 fps. Durante il countdown di partenza (`countdown.ts`, 3-2-1-VIA)
+   la fisica non avanza e `raceClock`/`simTime` restano a zero finché non compare il verde.
 3. `fixedUpdate()` esegue in ordine:
    - `rival.ai.update(dt)` e `rival.car.preStep()` per ogni auto rivale
    - `car.preStep()` del giocatore → controlli, forze, `vehicle.updateVehicle()`
@@ -145,7 +148,16 @@ docs/screenshots/           screenshot usati nel README (versionati)
   lampi e regia slow-motion solo al giocatore (`carIndex === 0`). L'audio degli urti
   tra rivali è ridotto e riprodotto una sola volta per collisione.
 - `debugCrash()` parcheggia le rivali lontano dalla zona di prova con reazione alta,
-  così i test di crash del giocatore restano deterministici.
+  così i test di crash del giocatore restano deterministici; cancella anche il countdown
+  di partenza per partire subito.
+- Partenza: `countdown.ts` è puro e testato (`tests/countdown.test.ts`): 3 numeri da
+  1 s con semaforo rosso e griglia bloccata, poi `VIA!` con semaforo verde per 1,2 s.
+  `Game.updateCountdown()` aggiorna `#countdown`, `Track.setStartLights()` e i bip;
+  `resetSession()` riavvia sempre il countdown, `cancelCountdown()` lo salta (usato da
+  `debugCrash()` e `__otto.skipCountdown()`). Finché `countdownElapsed < COUNTDOWN_RELEASE_SECONDS`
+  non chiamare `fixedUpdate()`: niente fisica, input ignorato, recupero manuale rifiutato,
+  marker delle rivali nascosti fino a `countdownPhase === "done"`. Non spostare l'avvio
+  del cronometro prima del verde.
 - Gara: `race.ts` definisce `RACE_LAPS = 8`, `RaceTracker`, `registerStartLineCrossing`,
   `raceProgress` e `computeRacePositions` (puri, testati in `tests/race.test.ts`).
   Il primo passaggio in avanti sulla linea (u 0.99→0.01) avvia il giro 1 senza
@@ -377,7 +389,8 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 (`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo IA
 (`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
-(`tests/car-performance.test.ts`) e meteo/budget pioggia e spruzzi (`tests/weather.test.ts`).
+(`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`)
+e countdown di partenza (`tests/countdown.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
@@ -391,6 +404,7 @@ __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setQuality("high"); __otto.setQuality("low")
 __otto.setWeather("night")                      // "sun" | "night" | "rain"
+__otto.skipCountdown()                          // salta il 3-2-1 e dà subito il via
 __otto.setSlowMo(false)                         // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                   // forza/disattiva l'interfaccia touch
 ```
@@ -439,6 +453,12 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
     gara, è persistente, non tocca fisica/punteggio e non fa crollare gli FPS né in
     `Prestazioni` né in `Alta`; su touch il layout di menu/pausa resta utilizzabile
     anche a 568×320.
+12. Partenza: al via da menu, dopo `RIPARA E RICOMINCIA` o `NUOVA GARA` compaiono
+    overlay 3-2-1-VIA! e semaforo sul gantry (rosso → verde). Con gas premuto durante
+    il countdown l'auto resta ferma in griglia, cronometro e giri restano a zero e le
+    rivali non partono; al verde parte la fisica, il verde resta ~1,2 s e poi overlay e
+    semaforo si spengono. Pausa/ripresa durante il countdown riprende dal punto giusto;
+    `__otto.crash()` e `__otto.skipCountdown()` saltano il countdown.
 
 ## Convenzioni di stile
 

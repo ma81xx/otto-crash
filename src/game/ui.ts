@@ -80,6 +80,9 @@ export class GameUI {
   private integrityValue = byId<HTMLSpanElement>("integrity-value");
   private slowmoBadge = byId<HTMLDivElement>("slowmo-badge");
   private slowmoShot = byId<HTMLElement>("slowmo-shot");
+  private countdown = byId<HTMLDivElement>("countdown");
+  private countdownLabel = byId<HTMLElement>("countdown-label");
+  private countdownNote = byId<HTMLElement>("countdown-note");
   private crashKicker = byId<HTMLSpanElement>("crash-kicker");
   private crashTitle = byId<HTMLElement>("crash-title");
   private crashMeta = byId<HTMLSpanElement>("crash-meta");
@@ -296,6 +299,29 @@ export class GameUI {
       btn.classList.toggle("is-active", enabled);
       btn.setAttribute("aria-pressed", String(enabled));
       btn.innerHTML = html;
+    }
+  }
+
+  /** Mostra il countdown di partenza (3, 2, 1, VIA!) oppure lo nasconde con null. */
+  setCountdown(label: string | null, go = false): void {
+    this.app.classList.toggle("is-countdown", label !== null);
+    if (label === null) {
+      this.countdown.classList.remove("is-active", "is-go");
+      this.countdown.setAttribute("aria-hidden", "true");
+      this.countdownLabel.classList.remove("is-pop");
+      return;
+    }
+    const changed = this.countdownLabel.textContent !== label;
+    this.countdownLabel.textContent = label;
+    this.countdownNote.textContent = go ? "SEMAFORO VERDE" : "SEMAFORO ROSSO";
+    this.countdown.classList.toggle("is-go", go);
+    this.countdown.classList.add("is-active");
+    this.countdown.setAttribute("aria-hidden", "false");
+    if (changed) {
+      this.countdownLabel.classList.remove("is-pop");
+      // Riavvia l'animazione di ingresso del numero.
+      void this.countdownLabel.offsetWidth;
+      this.countdownLabel.classList.add("is-pop");
     }
   }
 

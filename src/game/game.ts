@@ -40,6 +40,12 @@ import {
 } from "./performance";
 import { clamp, clamp01, formatTime } from "./math";
 import { isWeatherMode, parseWeather, WEATHER_LABELS, WEATHER_LOOKS, type WeatherMode } from "./weather";
+import {
+  COUNTDOWN_RELEASE_SECONDS,
+  COUNTDOWN_TOTAL_SECONDS,
+  countdownSnapshot,
+  type CountdownPhase,
+} from "./countdown";
 import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 
 const PHYSICS_STEP = 1 / 120;
@@ -223,6 +229,9 @@ export interface DebugState {
   raceLaps: number;
   racePosition: number;
   raceClock: number;
+  countdownPhase: CountdownPhase;
+  countdownElapsed: number;
+  gridLocked: boolean;
   rivals: RivalDebugState[];
 }
 
@@ -266,6 +275,8 @@ export class Game {
 
   private accumulator = 0;
   private simTime = 0;
+  private countdownElapsed = COUNTDOWN_TOTAL_SECONDS;
+  private countdownPhase: CountdownPhase = "done";
   private elapsedReal = 0;
   private lastTime = 0;
   private raf = 0;
@@ -667,10 +678,6 @@ export class Game {
     this.state = "playing";
     this.ui.hideMenu();
     this.resetSession();
-    this.ui.showToast(
-      this.touchMode ? "CRASH DERBY · VIA LIBERA" : "CRASH DERBY · VIA LIBERA · W PER ACCELERARE",
-      2600,
-    );
   }
 
   private resetSession(): void {
@@ -715,6 +722,33 @@ export class Game {
     this.director.snapToChase(this.cameraContext("drive"));
     this.updateRacePositions();
     this.ui.updateHud(this.buildHudData(), true);
+    // Countdown di partenza: griglia bloccata, semaforo rosso e 3-2-1-VIA!.
+    this.countdownElapsed = 0;
+    this.countdownPhase = "done";
+    this.updateCountdown();
+  }
+
+  private isGridLocked(): boolean {
+    return this.countdownElapsed < COUNTDOWN_RELEASE_SECONDS;
+  }
+
+  /** Aggiorna overlay, semaforo sul gantry e bip solo quando cambia la fase. */
+  private updateCountdown(): void {
+    const snap = countdownSnapshot(this.countdownElapsed);
+    if (snap.phase === this.countdownPhase) return;
+    this.countdownPhase = snap.phase;
+    this.track.setStartLights(snap.red ? "red" : snap.green ? "green" : "off");
+    this.ui.setCountdown(snap.active ? snap.label : null, snap.go);
+    if (snap.phase === "go") this.audio.countdownBeep(true);
+    else if (snap.phase !== "done") this.audio.countdownBeep(false);
+  }
+
+  /** Salta il countdown (collaudo/crash automatico) e spegne overlay e semaforo. */
+  private cancelCountdown(): void {
+    this.countdownElapsed = COUNTDOWN_TOTAL_SECONDS;
+    this.countdownPhase = "done";
+    this.track.setStartLights("off");
+    this.ui.setCountdown(null, false);
   }
 
   private pauseGame(): void {
@@ -744,7 +778,6 @@ export class Game {
     this.audio.resume();
     this.ui.hidePause();
     this.resetSession();
-    this.ui.showToast("SESSIONE RIPRISTINATA · SI RIPARTE DALLA GRIGLIA", 2200);
   }
 
   private restartFromRace(): void {
@@ -753,7 +786,6 @@ export class Game {
     this.audio.resume();
     this.ui.hideRaceOver();
     this.resetSession();
-    this.ui.showToast("NUOVA GARA · VIA LIBERA", 2000);
     this.lastTime = performance.now();
   }
 
@@ -776,7 +808,7 @@ export class Game {
   private updateRaceMarkers(): void {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    const show = this.state === "playing";
+    const show = this.state === "playing" && this.countdownPhase === "done";
     const markers = this.rivals.map((rival, i) => {
       const p = rival.car.group.position;
       this.tmpV1.set(p.x, p.y + 2.15, p.z);
@@ -885,7 +917,7 @@ export class Game {
   }
 
   private recoverCar(auto: boolean): void {
-    if (this.state !== "playing") return;
+    if (this.state !== "playing" || this.isGridLocked()) return;
     if (this.car.isWrecked) {
       if (!auto) this.ui.showToast("AUTO DISTRUTTA · NON PUÒ RIPARTIRE", 1600);
       return;
@@ -928,21 +960,28 @@ export class Game {
     }
 
     if (this.state === "playing") {
-      const simScale = this.director.timeScale;
-      this.accumulator += realDt * simScale;
-      let steps = 0;
-      while (this.accumulator >= PHYSICS_STEP && steps < FIXED_STEP_MAX && this.state === "playing") {
-        const drive = this.debugInput ? { ...this.debugInput } : this.input.sample(PHYSICS_STEP);
-        this.fixedUpdate(PHYSICS_STEP, drive);
-        this.accumulator -= PHYSICS_STEP;
-        steps++;
+      if (this.countdownElapsed < COUNTDOWN_TOTAL_SECONDS) {
+        this.countdownElapsed = Math.min(COUNTDOWN_TOTAL_SECONDS, this.countdownElapsed + realDt);
+        this.updateCountdown();
       }
-      if (steps >= FIXED_STEP_MAX) this.accumulator = Math.min(this.accumulator, PHYSICS_STEP);
+      // Prima del verde la fisica non avanza: auto ferme in griglia e cronometro a zero.
+      if (!this.isGridLocked()) {
+        const simScale = this.director.timeScale;
+        this.accumulator += realDt * simScale;
+        let steps = 0;
+        while (this.accumulator >= PHYSICS_STEP && steps < FIXED_STEP_MAX && this.state === "playing") {
+          const drive = this.debugInput ? { ...this.debugInput } : this.input.sample(PHYSICS_STEP);
+          this.fixedUpdate(PHYSICS_STEP, drive);
+          this.accumulator -= PHYSICS_STEP;
+          steps++;
+        }
+        if (steps >= FIXED_STEP_MAX) this.accumulator = Math.min(this.accumulator, PHYSICS_STEP);
 
-      const simDt = realDt * simScale;
-      const viewportH = Math.max(1, window.innerHeight);
-      this.effects.update(simDt, viewportH, THREE.MathUtils.degToRad(this.camera.fov));
-      this.debris.update(simDt);
+        const simDt = realDt * simScale;
+        const viewportH = Math.max(1, window.innerHeight);
+        this.effects.update(simDt, viewportH, THREE.MathUtils.degToRad(this.camera.fov));
+        this.debris.update(simDt);
+      }
     }
 
     if (this.state !== "paused") {
@@ -1374,6 +1413,7 @@ export class Game {
   debugCrash(speedKmh = 105, side: 1 | -1 = 1, angleDeg = 25, startLateral = -2.2, u = 0.968): void {
     if (this.state === "menu") this.startGame();
     if (this.state !== "playing") return;
+    this.cancelCountdown();
     const frame = this.track.frameAtU(u);
     const yaw = frame.yaw + side * THREE.MathUtils.degToRad(angleDeg);
     const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
@@ -1476,6 +1516,9 @@ export class Game {
       raceLaps: this.playerRace.laps,
       racePosition: this.racePositions[0] ?? 1,
       raceClock: Number(this.raceClock.toFixed(2)),
+      countdownPhase: this.countdownPhase,
+      countdownElapsed: Number(this.countdownElapsed.toFixed(2)),
+      gridLocked: this.isGridLocked(),
       rivals,
     };
   }
@@ -1495,6 +1538,7 @@ export class Game {
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
       setWeather: (weather: WeatherMode) => this.applyWeather(weather),
+      skipCountdown: () => this.cancelCountdown(),
       setSlowMo: (enabled: boolean) => this.setSlowMoEnabled(enabled),
       setTouchControls: (enabled: boolean) => this.applyTouchMode(enabled),
       game: this,

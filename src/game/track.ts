@@ -81,6 +81,7 @@ export const TRACK = {
 } as const;
 
 export type StaticSurface = "road" | "wall" | "pillar";
+export type StartLightState = "off" | "red" | "green";
 
 export interface TrackSample {
   index: number;
@@ -419,6 +420,8 @@ export class Track {
   private puddleMesh!: THREE.Mesh;
   private puddleMat!: THREE.ShaderMaterial;
   private wet = false;
+  private startRedMat: THREE.MeshBasicMaterial | null = null;
+  private startGreenMat: THREE.MeshBasicMaterial | null = null;
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -670,6 +673,32 @@ export class Track {
     back.rotation.y = Math.PI;
     g.add(back);
 
+    // Semaforo di partenza sopra il gantry: lenti rosso/ambra/verde su entrambi i lati.
+    const signalHousingMat = new THREE.MeshStandardMaterial({ color: 0x10131b, roughness: 0.5, metalness: 0.6 });
+    const signalHousing = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.16, 0.48), signalHousingMat);
+    signalHousing.position.set(0, 7.42, 0);
+    signalHousing.castShadow = true;
+    g.add(signalHousing);
+    const signalBracket = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.24, 0.36), signalHousingMat);
+    signalBracket.position.set(0, 6.8, 0);
+    g.add(signalBracket);
+
+    // Lenti emissive non tonemappate: colori pieni e visibili in ogni meteo/qualità.
+    this.startRedMat = new THREE.MeshBasicMaterial({ color: 0x3a1414, toneMapped: false });
+    const amberMat = new THREE.MeshBasicMaterial({ color: 0x3a2c12, toneMapped: false });
+    this.startGreenMat = new THREE.MeshBasicMaterial({ color: 0x11301e, toneMapped: false });
+    const lensGeo = new THREE.CircleGeometry(0.42, 24);
+    const lensMats = [this.startRedMat, amberMat, this.startGreenMat];
+    const lensX = [-1.9, 0, 1.9];
+    for (const sideZ of [-1, 1]) {
+      for (let i = 0; i < lensMats.length; i++) {
+        const lens = new THREE.Mesh(lensGeo, lensMats[i]);
+        lens.position.set(lensX[i], 7.42, sideZ * 0.246);
+        if (sideZ < 0) lens.rotation.y = Math.PI;
+        g.add(lens);
+      }
+    }
+
     this.group.add(g);
 
     // Linea di partenza a scacchi
@@ -862,6 +891,20 @@ export class Track {
   /** Avanza solo l'animazione delle increspature (tempo reale). */
   update(time: number): void {
     this.puddleMat.uniforms.uTime.value = time;
+  }
+
+  /** Accende il semaforo di partenza: rosso durante il countdown, verde al via. */
+  setStartLights(state: StartLightState): void {
+    const red = state === "red";
+    const green = state === "green";
+    if (this.startRedMat) {
+      if (red) this.startRedMat.color.setRGB(2.6, 0.26, 0.14);
+      else this.startRedMat.color.setHex(0x3a1414);
+    }
+    if (this.startGreenMat) {
+      if (green) this.startGreenMat.color.setRGB(0.25, 2.4, 0.62);
+      else this.startGreenMat.color.setHex(0x11301e);
+    }
   }
 
   dispose(): void {
