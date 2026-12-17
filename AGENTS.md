@@ -202,12 +202,19 @@ docs/screenshots/           screenshot usati nel README (versionati)
   formano una sola mesh per ruota. Non tornare a una mesh per ogni dettaglio: con 6
   auto le draw call triplicherebbero. Pannelli deformabili, parti staccabili e vetri
   restano mesh separate perché devono potersi deformare/staccare.
-- Prestazioni dispositivo (`performance.ts`): sotto 4 core o 3 GB si disattiva
-  l'MSAA del contesto WebGL e la qualità `Prestazioni` parte a 0.72×; con 6 core o
-  4 GB parte a 0.85×. In gioco la risoluzione scende di 0.1× se gli FPS restano
-  sotto 42 per 2 s e risale di 0.05× se restano sopra 56 per 5 s (min 0.6×, max 1×).
-  La risoluzione adattiva si applica solo alla qualità `Prestazioni`. Le funzioni
-  pure sono testate in `tests/performance.test.ts`.
+- Prestazioni dispositivo (`performance.ts`): l'MSAA del contesto WebGL si disattiva
+  su touch o sotto 6 core/4 GB. La qualità `Prestazioni` parte a 0.65× (≤4 core o
+  ≤3 GB), 0.8× (≤6 core o ≤4 GB) oppure 0.85× su touch; in gioco la risoluzione
+  scende di 0.1× se gli FPS restano sotto 42 per 2 s e risale di 0.1× se restano
+  sopra 56 per 5 s (min 0.6×, max 1×). Si applica solo alla qualità `Prestazioni`.
+  Le funzioni pure sono testate in `tests/performance.test.ts`.
+- Costo per frame su mobile: su touch non usare `backdrop-filter` su HUD, pulsanti,
+  toast o utility del menu (il blur sopra il canvas WebGL è molto costoso e ritarda
+  input e feedback); l'HUD si aggiorna a 20 Hz (`HUD_UPDATE_INTERVAL`). In qualità
+  `Prestazioni` i detriti sono limitati a 54 schegge / 84 corpi (88/132 in `Alta`).
+  I comandi touch stanno ad almeno 26 px dai bordi (`--edge-x`), fuori dalle zone
+  delle gesture di sistema Android. Il ritardo percepito sul GAS dipende soprattutto
+  dal tempo frame: prima di cambiare i filtri input, verificare FPS e costo render.
 - Il menu, l'HUD e la pausa sono in `index.html` + `styles.css` + `ui.ts`. Le
   classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
   `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
@@ -233,8 +240,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
   rilascio in `input.ts`) e angolo ruote (`18`/`20` in `car.ts`). Insieme danno
   circa metà sterzata in 100 ms: non riportarli ai vecchi valori lenti (5.6/6.2)
   senza una verifica esplicita della reattività.
-- L'acceleratore in `input.ts` usa `damp` 18 in pressione e 16 al rilascio (~83% in
-  100 ms): non riportarlo al vecchio 7/11, che rendeva l'acceleratore touch lento.
+- L'acceleratore in `input.ts` usa `damp` 36 in pressione e 20 al rilascio (~97% in
+  100 ms, ~45% già al primo frame a 60 fps): non riportarlo ai vecchi valori lenti
+  (7/11 o 18/16), che rendevano l'acceleratore touch poco pronto.
 - `TouchControls` traccia i pointer per `pointerId`: ogni pulsante di guida deve
   restare premuto insieme agli altri (multi-touch) e rilasciare su `pointerup`,
   `pointercancel`, `lostpointercapture`, blur e `visibilitychange`.

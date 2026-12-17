@@ -44,9 +44,17 @@ export class DebrisSystem {
   constructor(
     private readonly world: RAPIER.World,
     private readonly scene: THREE.Scene,
-    private readonly maxGlass = 88,
-    private readonly maxEntries = 132,
+    private maxGlass = 88,
+    private maxEntries = 132,
   ) {}
+
+  /** Adeguia i tetti di detriti alla qualità: meno corpi rigidi su dispositivi modesti. */
+  setLimits(maxGlass: number, maxEntries: number): void {
+    this.maxGlass = Math.max(8, Math.round(maxGlass));
+    this.maxEntries = Math.max(16, Math.round(maxEntries));
+    this.enforceCap(false);
+    this.enforceCap(true);
+  }
 
   spawn(opts: DebrisSpawnOptions): DebrisEntry {
     if (opts.kind === "glass") this.enforceCap(true);

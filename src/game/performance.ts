@@ -1,13 +1,17 @@
 /** Scala di risoluzione iniziale per la qualità Prestazioni su dispositivi modesti. */
-export function initialLowPowerScale(cores: number, memoryGb: number): number {
-  if (cores <= 4 || memoryGb <= 3) return 0.72;
-  if (cores <= 6 || memoryGb <= 4) return 0.85;
+export function initialLowPowerScale(cores: number, memoryGb: number, touch = false): number {
+  if (cores <= 4 || memoryGb <= 3) return 0.65;
+  if (cores <= 6 || memoryGb <= 4) return 0.8;
+  if (touch) return 0.85;
   return 1;
 }
 
-/** Su hardware molto limitato meglio evitare l'MSAA del contesto WebGL. */
-export function shouldDisableAntialias(cores: number, memoryGb: number): boolean {
-  return cores <= 4 || memoryGb <= 3;
+/**
+ * Su hardware molto limitato o su touch (dove il costo di compositing è maggiore)
+ * meglio evitare l'MSAA del contesto WebGL.
+ */
+export function shouldDisableAntialias(cores: number, memoryGb: number, touch = false): boolean {
+  return touch || cores <= 6 || memoryGb <= 4;
 }
 
 export interface AdaptiveResolutionState {
@@ -20,7 +24,7 @@ export const ADAPTIVE_RESOLUTION = {
   min: 0.6,
   max: 1,
   stepDown: 0.1,
-  stepUp: 0.05,
+  stepUp: 0.1,
   lowFps: 42,
   highFps: 56,
   slowSeconds: 2,

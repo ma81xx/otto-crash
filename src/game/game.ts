@@ -36,6 +36,7 @@ const PHYSICS_STEP = 1 / 120;
 const FIXED_STEP_MAX = 8;
 // Fino a 8 passi per frame: la simulazione resta a velocità reale anche a ~15 fps.
 const MAX_REAL_DT = FIXED_STEP_MAX * PHYSICS_STEP;
+const HUD_UPDATE_INTERVAL = 1 / 20;
 const BEST_LAP_KEY = "otto.bestLap.v1";
 const QUALITY_KEY = "otto.quality.v2";
 const MUTE_KEY = "otto.muted.v1";
@@ -241,6 +242,7 @@ export class Game {
   private lowResScale = 1;
   private adaptSlowTime = 0;
   private adaptFastTime = 0;
+  private hudAccum = HUD_UPDATE_INTERVAL;
 
   private accumulator = 0;
   private simTime = 0;
@@ -281,11 +283,12 @@ export class Game {
 
   async init(canvas: HTMLCanvasElement): Promise<void> {
     const hints = readDeviceHints();
-    this.lowResScale = initialLowPowerScale(hints.cores, hints.memoryGb);
+    const touchHint = prefersTouchControls();
+    this.lowResScale = initialLowPowerScale(hints.cores, hints.memoryGb, touchHint);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      // Su hardware molto modesto niente MSAA: meno carico GPU già nel contesto WebGL.
-      antialias: !shouldDisableAntialias(hints.cores, hints.memoryGb),
+      // Su hardware modesto o touch niente MSAA: meno carico GPU già nel contesto WebGL.
+      antialias: !shouldDisableAntialias(hints.cores, hints.memoryGb, touchHint),
       alpha: false,
       stencil: false,
       powerPreference: "high-performance",
@@ -434,6 +437,8 @@ export class Game {
     }
     this.renderer.setPixelRatio(this.desiredPixelRatio(quality));
     this.env.applyQuality(quality === "high", this.renderer);
+    // Prestazioni: meno detriti rigidi attivi (fisica e draw call più leggere).
+    this.debris.setLimits(quality === "high" ? 88 : 54, quality === "high" ? 132 : 84);
     this.buildComposer();
     this.resize();
   }
@@ -638,6 +643,7 @@ export class Game {
     this.simTime = 0;
     this.cinemaUiActive = false;
     this.ui.setCinema(false);
+    this.hudAccum = HUD_UPDATE_INTERVAL;
     this.input.resetAxes();
     this.releaseDriveInput();
     this.director.resetForSession();
@@ -777,7 +783,12 @@ export class Game {
 
     if (this.state === "playing") {
       this.updateAudio(realDt);
-      this.ui.updateHud(this.buildHudData());
+      // HUD a 20 Hz: sufficiente per velocità/tempo e molto più leggero sulla CPU mobile.
+      this.hudAccum += realDt;
+      if (this.hudAccum >= HUD_UPDATE_INTERVAL) {
+        this.hudAccum = 0;
+        this.ui.updateHud(this.buildHudData());
+      }
     }
 
     if (this.gradePass) {

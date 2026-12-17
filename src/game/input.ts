@@ -107,8 +107,8 @@ export class InputController {
     const brakeTarget = down && !up ? 1 : 0;
     const steerTarget = (right ? 1 : 0) - (left ? 1 : 0);
 
-    // Acceleratore pronto già nei primi 100 ms (prima ~50% a 100 ms, ora ~83%).
-    this.throttle = damp(this.throttle, throttleTarget, throttleTarget > this.throttle ? 18 : 16, dt);
+    // Acceleratore quasi istantaneo: ~45% al primo frame a 60 fps, ~97% in 100 ms.
+    this.throttle = damp(this.throttle, throttleTarget, throttleTarget > this.throttle ? 36 : 20, dt);
     this.brake = damp(this.brake, brakeTarget, brakeTarget > this.brake ? 10 : 12, dt);
     // Sterzo digitale reattivo: ~80% in 100 ms in ingresso, ritorno rapido al centro.
     this.steer = damp(this.steer, steerTarget, steerTarget !== 0 ? 16 : 20, dt);

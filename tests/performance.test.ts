@@ -8,13 +8,15 @@ import {
 } from "../src/game/performance";
 
 describe("risoluzione per dispositivi modesti", () => {
-  it("parte più in basso su pochi core o poca RAM", () => {
-    expect(initialLowPowerScale(4, 8)).toBe(0.72);
-    expect(initialLowPowerScale(8, 3)).toBe(0.72);
-    expect(initialLowPowerScale(6, 6)).toBe(0.85);
-    expect(initialLowPowerScale(8, 8)).toBe(1);
+  it("parte più in basso su pochi core, poca RAM o touch", () => {
+    expect(initialLowPowerScale(4, 8)).toBe(0.65);
+    expect(initialLowPowerScale(8, 3)).toBe(0.65);
+    expect(initialLowPowerScale(6, 6)).toBe(0.8);
+    expect(initialLowPowerScale(8, 8, true)).toBe(0.85);
+    expect(initialLowPowerScale(16, 16, false)).toBe(1);
     expect(shouldDisableAntialias(4, 8)).toBe(true);
-    expect(shouldDisableAntialias(8, 4)).toBe(false);
+    expect(shouldDisableAntialias(8, 8, true)).toBe(true);
+    expect(shouldDisableAntialias(16, 16, false)).toBe(false);
   });
 
   it("abbassa la risoluzione dopo 2 s sotto 42 fps e la rialza dopo 5 s sopra 56", () => {
@@ -31,7 +33,7 @@ describe("risoluzione per dispositivi modesti", () => {
     for (let i = 0; i < 49; i++) state = nextAdaptiveResolution(state, 60, 0.1);
     expect(state.scale).toBeCloseTo(0.9, 5);
     state = nextAdaptiveResolution(state, 60, 0.1);
-    expect(state.scale).toBeCloseTo(0.95, 5);
+    expect(state.scale).toBeCloseTo(1, 5);
   });
 
   it("non scende sotto il minimo né sale sopra il massimo", () => {
