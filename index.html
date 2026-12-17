@@ -68,16 +68,25 @@
           </div>
         </section>
 
-        <section class="speedo" aria-label="Tachimetro">
-          <svg viewBox="0 0 180 180" aria-hidden="true">
-            <path class="gauge-shadow" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
-            <path class="gauge-track" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
-            <path id="speed-arc" class="gauge-fill" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
-          </svg>
-          <div class="speedo-center">
-            <span id="speed-value" class="mono speed-number">000</span>
-            <span class="speed-unit">KM/H</span>
-            <span class="gear-chip">MARCIA <b id="gear-value" class="mono">N</b></span>
+        <section class="drive-hud" aria-label="Velocità e giri motore">
+          <div class="digital-speed hud-panel">
+            <span class="label">VELOCITÀ</span>
+            <div class="speed-readout">
+              <span id="speed-value" class="mono speed-number">000</span>
+              <span class="speed-unit">KM/H</span>
+            </div>
+          </div>
+          <div class="tach" aria-label="Giri motore">
+            <svg viewBox="0 0 180 180" aria-hidden="true">
+              <path class="gauge-shadow" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+              <path class="gauge-track" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+              <path id="rpm-arc" class="gauge-fill" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+            </svg>
+            <div class="tach-center">
+              <span id="rpm-value" class="mono rpm-number">900</span>
+              <span class="speed-unit">GIRI/MIN</span>
+              <span class="gear-chip">MARCIA <b id="gear-value" class="mono">N</b></span>
+            </div>
           </div>
         </section>
 
@@ -224,8 +233,8 @@
             <div class="menu-options">
               <div class="segmented" role="group" aria-label="Qualità grafica">
                 <span class="seg-label">GRAFICA</span>
-                <button type="button" class="seg-btn is-active" data-quality="high">ALTA</button>
-                <button type="button" class="seg-btn" data-quality="low">PRESTAZIONI</button>
+                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
               </div>
               <button id="menu-audio" type="button" class="chip-btn is-active" aria-pressed="true">
                 <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
@@ -275,8 +284,8 @@
           <div class="pause-options">
             <div class="segmented" role="group" aria-label="Qualità grafica">
               <span class="seg-label">GRAFICA</span>
-              <button type="button" class="seg-btn is-active" data-quality="high">ALTA</button>
-              <button type="button" class="seg-btn" data-quality="low">PRESTAZIONI</button>
+              <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+              <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
             </div>
             <button id="pause-audio" type="button" class="chip-btn is-active" aria-pressed="true">
               <span class="audio-icon" aria-hidden="true"></span> AUDIO ON

@@ -28,7 +28,7 @@ import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 const PHYSICS_STEP = 1 / 120;
 const FIXED_STEP_MAX = 8;
 const BEST_LAP_KEY = "otto.bestLap.v1";
-const QUALITY_KEY = "otto.quality.v1";
+const QUALITY_KEY = "otto.quality.v2";
 const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_TRIGGER_SEVERITY = 2.2;
 const COLLISION_GAIN = 0.5;
@@ -185,7 +185,7 @@ export class Game {
   private spawnFrame!: TrackFrame;
 
   private state: "menu" | "playing" | "paused" = "menu";
-  private quality: QualityLevel = "high";
+  private quality: QualityLevel = "low";
   private audioMuted = false;
 
   private accumulator = 0;
@@ -960,6 +960,7 @@ export class Game {
       bestLap: this.progress.bestLap,
       lapCount: this.progress.completedLaps + 1,
       speedKmh: t.speedKmh,
+      rpm: t.rpm,
       gear: t.gear,
       score: this.score,
       integrity: this.car.getIntegrity(),

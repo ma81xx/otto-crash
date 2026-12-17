@@ -20,6 +20,7 @@ export interface HudData {
   bestLap: number | null;
   lapCount: number;
   speedKmh: number;
+  rpm: number;
   gear: string;
   score: number;
   integrity: number;
@@ -50,7 +51,8 @@ export class GameUI {
   private bestTime = byId<HTMLSpanElement>("best-time");
   private lapCount = byId<HTMLSpanElement>("lap-count");
   private speedValue = byId<HTMLSpanElement>("speed-value");
-  private speedArc = byId<SVGPathElement>("speed-arc");
+  private rpmValue = byId<HTMLSpanElement>("rpm-value");
+  private rpmArc = byId<SVGPathElement>("rpm-arc");
   private gearValue = byId<HTMLElement>("gear-value");
   private crashScore = byId<HTMLSpanElement>("crash-score");
   private integrityFill = byId<HTMLElement>("integrity-fill");
@@ -77,7 +79,7 @@ export class GameUI {
   private pauseCrashes = byId<HTMLElement>("pause-crashes");
   private pauseScore = byId<HTMLElement>("pause-score");
   private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
-  private quality: QualityLevel = "high";
+  private quality: QualityLevel = "low";
   private lastHud: Record<string, string | number> = {};
   private toastTimeout: number | null = null;
   private loadingSub = byId<HTMLParagraphElement>("loading-sub");
@@ -141,7 +143,9 @@ export class GameUI {
   setQuality(quality: QualityLevel): void {
     this.quality = quality;
     for (const btn of this.qualityButtons) {
-      btn.classList.toggle("is-active", btn.dataset.quality === quality);
+      const active = btn.dataset.quality === quality;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
     }
   }
 
@@ -200,6 +204,7 @@ export class GameUI {
     const lapText = formatTime(data.lapRunning ? data.lapTime : 0);
     const bestText = formatTime(data.bestLap);
     const speed = Math.round(data.speedKmh).toString().padStart(3, "0");
+    const rpm = String(Math.round(data.rpm / 10) * 10);
     const score = padScore(data.score);
     const lap = String(data.lapCount).padStart(2, "0");
     const sector = `SETTORE ${data.sector}`;
@@ -220,8 +225,14 @@ export class GameUI {
     if (force || this.lastHud.speedKmh !== speed) {
       this.speedValue.textContent = speed;
       this.lastHud.speedKmh = speed;
-      const ratio = clamp01(data.speedKmh / 300);
-      this.speedArc.style.strokeDashoffset = String(100 - ratio * 100);
+    }
+    if (force || this.lastHud.rpm !== rpm) {
+      this.rpmValue.textContent = rpm;
+      this.lastHud.rpm = rpm;
+      // Scala 800–8000 giri/min: il fondo scala resta libero per il fuorigiri.
+      const ratio = clamp01((data.rpm - 800) / 7200);
+      this.rpmArc.style.strokeDashoffset = String(100 - ratio * 100);
+      this.rpmArc.classList.toggle("is-redline", data.rpm >= 6800);
     }
     if (force || this.lastHud.gear !== data.gear) {
       this.gearValue.textContent = data.gear;

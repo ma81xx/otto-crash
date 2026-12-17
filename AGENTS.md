@@ -154,6 +154,13 @@ docs/screenshots/           screenshot usati nel README (versionati)
   classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
   `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
   alternativi desktop/touch usano `.desktop-only` e `.touch-only`.
+- Il cluster `.drive-hud` contiene la velocità **solo digitale** (`#speed-value`) e
+  il contagiri circolare (`#rpm-value` / `#rpm-arc`, scala 800–8000 giri/min, zona
+  rossa oltre 6800). Non rimettere l'arco sulla velocità. Su touch il cluster sta
+  in alto al centro per non coprire l'auto; su desktop in basso a sinistra.
+- La qualità grafica predefinita è `low` (**Prestazioni**) con chiave
+  `otto.quality.v2`; i pulsanti `.seg-btn[data-quality]` aggiornano `.is-active` e
+  `aria-pressed`. `Alta` attiva ombre, composer/bloom e DPR maggiore.
 - Tutto il testo mostrato al giocatore è in italiano. Titoli e caption usano
   Barlow Condensed; testi e numeri secondari usano Inter (font locali in `public/fonts`).
 - Il gioco è pensato per desktop con tastiera e smartphone Android in orizzontale.
@@ -176,8 +183,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - In verticale su touch `#rotate-hint` copre il gioco e `Game.onResize` mette in
   pausa la sessione: non lasciare correre la fisica sotto l'overlay.
 - Usare `env(safe-area-inset-*)` per comandi e overlay; non bloccare lo scroll di
-  menu e pausa. In orizzontale l'HUD touch resta compatta e il tachimetro va al
-  centro in basso, tra sterzo e pedali.
+  menu e pausa. In orizzontale l'HUD touch resta compatta e il cluster di guida
+  (velocità digitale + contagiri) va in alto al centro, lontano dall'auto e dai
+  comandi; non rimetterlo al centro in basso.
 
 ### PWA e fullscreen
 
