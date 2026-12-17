@@ -15,7 +15,7 @@ import { Effects } from "./effects";
 import { GameAudio } from "./audio";
 import { COLLISION, interactionGroups, type TrackFrame } from "./track";
 import { clamp, clamp01, damp, lerp, mulberry32, smoothstep } from "./math";
-import { wheelSprayInterval, wheelSprayStrength } from "./weather";
+import { headlightEmissive, wheelSprayInterval, wheelSprayStrength } from "./weather";
 
 export interface CarInput {
   throttle: number;
@@ -105,6 +105,7 @@ const WHEEL_SPECS: WheelSpec[] = [
 const SUSPENSION_REST = 0.2;
 const SUSPENSION_TRAVEL = 0.24;
 const SPAWN_HEIGHT = 0.6;
+const HEADLIGHT_PROJECTION_Y = 0.06;
 const RAY_GROUPS = interactionGroups(COLLISION.WORLD, COLLISION.WORLD);
 const GEAR_LIMITS_KMH = [42, 74, 112, 155, 205, 262];
 
@@ -183,6 +184,10 @@ export class Car {
     this.visual = createCarVisual(options.paintColor);
     this.group = this.visual.group;
     this.scene.add(this.group);
+    // La proiezione dei fari vive nello spazio mondo, appoggiata all'asfalto:
+    // beccheggio e rollio dell'auto (per esempio in frenata) non la spostano.
+    this.group.remove(this.visual.headlightBeams);
+    this.scene.add(this.visual.headlightBeams);
 
     const pos = spawnFrame.pos.clone().addScaledVector(spawnFrame.up, SPAWN_HEIGHT);
     const q = spawnFrame.quaternion;
@@ -255,8 +260,8 @@ export class Car {
     const l = clamp01(level);
     const on = l > 0.01;
     this.visual.headlightBeams.visible = on;
-    this.visual.headlightBeamMaterial.opacity = l * 0.5;
-    this.visual.lightWhite.emissiveIntensity = on ? lerp(2.6, 4.8, l) : 2.6;
+    this.visual.headlightBeamMaterial.opacity = l * 0.6;
+    this.visual.lightWhite.emissiveIntensity = headlightEmissive(l);
   }
 
   /** Con pioggia le ruote a contatto sollevano spruzzi proporzionati a velocità e derapata. */
@@ -369,6 +374,16 @@ export class Car {
     const r = this.body.rotation();
     this.group.position.set(t.x, t.y, t.z);
     this.group.quaternion.set(r.x, r.y, r.z, r.w);
+    this.syncHeadlightProjection();
+  }
+
+  /** Proiezione fari piatta sull'asfalto: segue solo posizione orizzontale e yaw dell'auto. */
+  private syncHeadlightProjection(): void {
+    const t = this.body.translation();
+    const forward = this.forwardVector(this.tmpV1);
+    const mesh = this.visual.headlightBeams;
+    mesh.position.set(t.x, HEADLIGHT_PROJECTION_Y, t.z);
+    mesh.rotation.set(0, Math.atan2(forward.x, forward.z), 0);
   }
 
   private updateWheelVisuals(dt: number, input: CarInput): void {
@@ -1170,6 +1185,7 @@ export class Car {
   }
 
   dispose(): void {
+    this.scene.remove(this.visual.headlightBeams);
     this.scene.remove(this.group);
   }
 }

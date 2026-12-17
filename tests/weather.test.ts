@@ -4,6 +4,7 @@ import {
   WEATHER_LABELS,
   WEATHER_LOOKS,
   WEATHER_MODES,
+  headlightEmissive,
   isWeatherMode,
   parseWeather,
   weatherRainDrops,
@@ -50,6 +51,14 @@ describe("meteo: selezione e configurazione", () => {
     expect(rain.headlights).toBeGreaterThan(0);
     expect(rain.headlights).toBeLessThan(night.headlights);
     expect(rain.fogFar).toBeLessThan(night.fogFar);
+  });
+
+  it("i fari sono spenti di giorno e si accendono con notte e pioggia", () => {
+    expect(headlightEmissive(0)).toBeLessThanOrEqual(0.15);
+    expect(headlightEmissive(WEATHER_LOOKS.rain.headlights)).toBeGreaterThan(1.5);
+    expect(headlightEmissive(WEATHER_LOOKS.night.headlights)).toBeGreaterThan(
+      headlightEmissive(WEATHER_LOOKS.rain.headlights),
+    );
   });
 });
 

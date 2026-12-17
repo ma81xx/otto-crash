@@ -33,7 +33,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Accelerare | `W` o freccia su | tieni premuto `GAS` |
 | Frenare / retromarcia | `S` o freccia giù | tieni premuto `FRENO` |
 | Sterzare | `A` / `D` oppure frecce sinistra / destra | `SINISTRA` / `DESTRA` |
-| Freno a mano | `Spazio` | `FRENO A MANO` |
+| Freno a mano | `Spazio` | — (solo tastiera) |
 | Cambiare telecamera | `C` (Inseguimento → Ravvicinata → Panoramica) | `CAMERA` |
 | Recuperare l'auto in pista | `R` | `RECUPERA` |
 | Pausa / riprendi | `P` o `Esc` | `PAUSA` / `RIPRENDI` |
@@ -44,12 +44,12 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 | Nuova gara (a fine gara) | `Invio` o `NUOVA GARA` | tocca `NUOVA GARA` |
 
-I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
+I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo insieme; il freno a mano resta solo da tastiera (`Spazio`). Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
 
 ## Cosa c'è nel gioco
 
 - **Circuito ad otto** generato proceduralmente: anello a lemniscata piatto con **incrocio centrale a raso**, barriere e cordoli aperti sull'incrocio, asfalto di raccordo, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
-- **Meteo selezionabile** da menu e pausa (`otto.weather.v1`, default `SOLE`). **Sole** è il tramonto originale; **Notte** aggiunge cielo stellato, luce lunare, fari accesi su tutte le auto con pozze di luce sull'asfalto, lampioni fuori dal percorso e torri faro illuminate; **Pioggia** schiarisce il cielo in una foschia fredda, bagna asfalto, cordoli e guardrail (riflessi, pozze con increspature), fa cadere una pioggia animata in GPU, solleva spruzzi dalle ruote in movimento e aggiunge un velo bagnato ai bordi dello schermo dietro l'HUD, senza blur né oscuramento del centro. Anche il sottofondo audio della pioggia è sintetizzato.
+- **Meteo selezionabile** da menu e pausa (`otto.weather.v1`, default `SOLE`). **Sole** è il tramonto originale con i fari spenti; **Notte** aggiunge cielo stellato, luce lunare, fari accesi su tutte le auto con una proiezione a ventaglio ancorata all'asfalto che parte dal paraurti e sfuma in lontananza (resta accesa anche in frenata), lampioni fuori dal percorso e torri faro illuminate; **Pioggia** schiarisce il cielo in una foschia fredda, bagna asfalto, cordoli e guardrail (riflessi, pozze con increspature), fa cadere una pioggia animata in GPU, solleva spruzzi dalle ruote in movimento e aggiunge un velo bagnato ai bordi dello schermo dietro l'HUD, senza blur né oscuramento del centro. Anche il sottofondo audio della pioggia è sintetizzato.
   - Per non pesare sulle prestazioni non ci sono luci dinamiche extra: fari, lampioni e torri usano materiali emissivi, aloni additivi e mesh istanziate; la pioggia è un unico `LineSegments` animato nel vertex shader (480 gocce in `Prestazioni`, 900 in `Alta`) e gli spruzzi hanno un tetto di 140/220 particelle. Il velo bagnato è un overlay CSS statico senza `backdrop-filter`.
 - **Crash derby su 8 giri**: cinque auto rivali con fisica completa e colori distinti girano in autonomia seguendo traiettorie, curvatura e recupero automatico. Giocatore e rivali partono insieme da una **griglia a due colonne**; le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore. Sopra ogni rivale compaiono **posizione in gara** e una **piccola barra di integrità**; la classifica live è nel timer (`POS x/6`). Con integrità ridotta calano potenza e velocità massima (circa il 77% a metà integrità) e anche le rivali rallentano i propri obiettivi di velocità; quando l'integrità scende a zero l'auto è distrutta: motore spento e freni bloccati, non può più guidare né essere recuperata. La gara termina quando la prima auto completa gli **8 giri**, con schermata di risultato e pulsante **NUOVA GARA**.
 - **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo. Le rivali usano la stessa geometria con verniciature diverse.

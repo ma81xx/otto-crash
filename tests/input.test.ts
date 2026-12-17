@@ -8,16 +8,17 @@ function run(input: InputController, steps: number): void {
 }
 
 describe("input touch", () => {
-  it("gas, sterzo e freno a mano raggiungono i valori pieni con lo smorzamento", () => {
+  it("gas e sterzo raggiungono i valori pieni con lo smorzamento", () => {
     const input = new InputController();
-    input.setTouchState({ throttle: true, right: true, handbrake: true });
+    input.setTouchState({ throttle: true, right: true });
     run(input, 240);
 
     const out = input.sample(STEP);
     expect(out.throttle).toBeCloseTo(1, 4);
     expect(out.brake).toBe(0);
     expect(out.steer).toBeCloseTo(1, 3);
-    expect(out.handbrake).toBe(true);
+    // Il freno a mano non ha più un comando touch: resta solo da tastiera (Spazio).
+    expect(out.handbrake).toBe(false);
   });
 
   it("gas e freno premuti insieme si annullano, come da tastiera", () => {

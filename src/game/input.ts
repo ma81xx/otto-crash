@@ -14,7 +14,6 @@ export interface TouchDriveState {
   brake: boolean;
   left: boolean;
   right: boolean;
-  handbrake: boolean;
 }
 
 export const EMPTY_TOUCH_STATE: Readonly<TouchDriveState> = Object.freeze({
@@ -22,7 +21,6 @@ export const EMPTY_TOUCH_STATE: Readonly<TouchDriveState> = Object.freeze({
   brake: false,
   left: false,
   right: false,
-  handbrake: false,
 });
 
 /** Tastiera e comandi touch con assi morbidi: throttle, freno e sterzo non sono mai a scatti. */
@@ -101,7 +99,8 @@ export class InputController {
     const down = this.down("KeyS") || this.down("ArrowDown") || this.touch.brake;
     const left = this.down("KeyA") || this.down("ArrowLeft") || this.touch.left;
     const right = this.down("KeyD") || this.down("ArrowRight") || this.touch.right;
-    const handbrake = this.down("Space") || this.touch.handbrake;
+    // Il freno a mano resta solo da tastiera: su touch non c'è più un pulsante dedicato.
+    const handbrake = this.down("Space");
 
     const throttleTarget = up && !down ? 1 : 0;
     const brakeTarget = down && !up ? 1 : 0;

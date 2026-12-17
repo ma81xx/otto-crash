@@ -1585,8 +1585,6 @@ kbd {
   --gas-w: clamp(84px, 23.5dvh, 108px);
   --gas-h: clamp(82px, 26vh, 112px);
   --gas-h: clamp(82px, 26dvh, 112px);
-  --hand-h: clamp(28px, 8vh, 36px);
-  --hand-h: clamp(28px, 8dvh, 36px);
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -1723,34 +1721,6 @@ kbd {
   flex-direction: column;
   align-items: stretch;
   gap: var(--gap);
-}
-
-.touch-btn.touch-handbrake {
-  flex-direction: row;
-  gap: 7px;
-  width: 100%;
-  height: var(--hand-h);
-  padding: 0 10px;
-  border-radius: 12px;
-}
-
-.touch-btn.touch-handbrake .touch-label {
-  font-size: clamp(9px, 2.4vh, 12px);
-  font-size: clamp(9px, 2.4dvh, 12px);
-  letter-spacing: 0.12em;
-}
-
-.touch-key {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  font-family: var(--display);
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
 }
 
 .touch-pedal-row {

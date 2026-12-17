@@ -211,11 +211,16 @@ docs/screenshots/           screenshot usati nel README (versionati)
   `car.setHeadlights`, `car.setRain`, `audio.setRain` e `ui.setWeather`; non saltare
   nessuno di questi passaggi, altrimenti menu e sessione restano incoerenti.
 - `Sole` deve restare identico al tramonto originale (stessi colori, luci, nebbia).
-- `Notte`: niente luci dinamiche extra. I fari delle auto usano materiali emissivi e
-  pozze di luce additive a terra con una texture morbida condivisa (`car-model.ts`);
-  i lampioni fuori dal percorso e le torri usano geometrie istanziate, pozze additive
-  e un unico `Points` di aloni. Il gruppo lampioni è visibile solo di notte, così di giorno non aggiunge
-  draw call. Le mappe d'ambiente PMREM sono generate una volta per meteo e messe in cache.
+- `Notte`: niente luci dinamiche extra. Di giorno i fari restano spenti (`headlightEmissive(0)`);
+  con notte/pioggia si accendono e proiettano a terra due ventagli additivi che partono dal
+  paraurti, si allargano e sfumano in lontananza (texture condivisa in `textures.ts`).
+  La mesh della proiezione è aggiunta alla scena, non al gruppo auto: `Car.syncHeadlightProjection()`
+  la tiene piatta sull'asfalto seguendo solo x/z e yaw, così frenate/beccheggio non la fanno
+  sparire. Il trapezio è suddiviso in strisce lungo z per evitare che l'interpolazione delle uv
+  pieghi il fascio da un lato.
+  I lampioni fuori dal percorso e le torri usano geometrie istanziate, pozze additive e un
+  unico `Points` di aloni. Il gruppo lampioni è visibile solo di notte, così di giorno non
+  aggiunge draw call. Le mappe d'ambiente PMREM sono generate una volta per meteo e messe in cache.
 - `Pioggia`: `Track.setWet()` scurisce e lucida asfalto/cordoli/guardrail e mostra le pozze
   (un'unica mesh con increspature); la pioggia è un unico `LineSegments` animato nel vertex
   shader; gli spruzzi delle ruote sono un unico `Points` con tetto 140 (Prestazioni) /
@@ -313,6 +318,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `TouchControls` traccia i pointer per `pointerId`: ogni pulsante di guida deve
   restare premuto insieme agli altri (multi-touch) e rilasciare su `pointerup`,
   `pointercancel`, `lostpointercapture`, blur e `visibilitychange`.
+- Il freno a mano non ha pulsante touch (rimosso su richiesta): resta solo da tastiera
+  (`Spazio`) in `InputController.sample()`. Non reintrodurre `.touch-handbrake` né
+  `handbrake` in `TouchDriveState`/`touch.ts` senza richiesta.
 - I comandi touch compaiono con `.app.is-touch`; il rilevamento è in
   `prefersTouchControls()` (`?touch=1` / `?touch=0` forzano la scelta nel collaudo).
 - In verticale su touch `#rotate-hint` copre il gioco e `Game.onResize` mette in
@@ -411,8 +419,8 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 4. Urto frontale ad alta velocità: cofano/paraurti si deformano e si staccano,
    parabrezza in schegge, detriti fisici coerenti, rallentatore con inizio e fine corretti.
 5. Pausa, ripresa, riavvio sessione, recupero auto (`R`), cambio qualità e muting audio.
-6. Su touch: gas e sterzo insieme, freno a mano, pausa/ripresa, rotazione in
-   verticale con pausa automatica e nessun comando sotto l'overlay.
+6. Su touch: gas, freno e sterzo insieme (senza pulsante freno a mano), pausa/ripresa,
+   rotazione in verticale con pausa automatica e nessun comando sotto l'overlay.
 7. PWA: installazione disponibile, avvio offline dopo il primo caricamento,
    schermo intero da menu/pausa e uscita con `F` o gesture di sistema.
 8. Crash derby: tutte le rivali partono dalla griglia, completano giri senza

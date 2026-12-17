@@ -193,3 +193,9 @@ export function wheelSprayStrength(speed: number, slip = 0): number {
   const speedNorm = clamp01((speed - 4.5) / 30);
   return clamp01(0.4 + speedNorm * 0.42 + clamp01(slip) * 0.35);
 }
+
+/** Intensità emissiva dei fari anteriori: spenti di giorno, accesi con notte e pioggia. */
+export function headlightEmissive(level: number): number {
+  const l = clamp01(level);
+  return l <= 0.01 ? 0.12 : 1.5 + l * 3.3;
+}

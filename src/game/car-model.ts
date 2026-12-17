@@ -3,7 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { clamp01, lerp, smoothstep } from "./math";
 import type { GlassShardData } from "./fracture";
 import { generateShards } from "./fracture";
-import { createLightPoolTexture } from "./textures";
+import { createHeadlightProjectionTexture } from "./textures";
 
 export const CAR_COLORS = {
   paint: 0xd91f2c,
@@ -357,7 +357,8 @@ function createMaterials(bodyPaint: number = CAR_COLORS.paint) {
   const lightWhite = new THREE.MeshStandardMaterial({
     color: 0xfff5df,
     emissive: 0xffe8bd,
-    emissiveIntensity: 2.6,
+    // Di giorno i fari restano spenti; notte e pioggia li accendono da Car.setHeadlights().
+    emissiveIntensity: 0.12,
     roughness: 0.25,
     metalness: 0.1,
   });
@@ -571,60 +572,68 @@ function beamGeometry(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number):
 
 let sharedHeadlightMat: THREE.MeshBasicMaterial | null = null;
 
-/** Materiale unico per tutti i fari: texture morbida condivisa, niente luci reali. */
+/** Materiale unico per tutti i fari: proiezione a ventaglio condivisa, niente luci reali. */
 function getHeadlightBeamMaterial(): THREE.MeshBasicMaterial {
   if (!sharedHeadlightMat) {
     sharedHeadlightMat = new THREE.MeshBasicMaterial({
-      map: createLightPoolTexture(),
-      vertexColors: true,
+      map: createHeadlightProjectionTexture(),
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.55,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       toneMapped: false,
       fog: false,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     });
   }
   return sharedHeadlightMat;
 }
 
 /**
- * Pozze di luce a terra dei fari anteriori: due ellissi morbide (texture radiale)
- * unite in un'unica mesh. Con blending additivo simulano i fari senza SpotLight.
- * Il gradiente si annulla a metà raggio: il quadrilatero è più grande dell'ellisse
- * illuminata, così il bordo non viene mai tagliato di netto.
+ * Proiezione a terra dei fari anteriori: due ventagli uniti in un'unica mesh.
+ * Ogni ventaglio parte dal paraurti, si allarga e sfuma in lontananza; i due
+ * fasci si sovrappongono al centro formando una chiazza continua davanti all'auto.
+ * La mesh è ancorata al piano stradale in coordinate mondo da Car (segue posizione
+ * e yaw, non beccheggio/rollio): frenate e rollii non la fanno sparire sotto strada.
+ * Il trapezio è suddiviso in strisce lungo z: con soli due triangoli l'interpolazione
+ * affine delle uv sposterebbe il fascio verso destra.
  */
 function buildHeadlightBeamGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
-  const colors: number[] = [];
   const uvs: number[] = [];
   const addVertex = (x: number, y: number, z: number, u: number, v: number) => {
     positions.push(x, y, z);
-    colors.push(0.95, 0.9, 0.84);
     uvs.push(u, v);
   };
 
-  const poolY = -0.555;
-  const zNear = 2.05;
-  const zFar = 13.05;
-  const halfWidth = 2.0;
+  const zNear = 1.95;
+  const zFar = 16.0;
+  const halfNear = 0.8;
+  const halfFar = 2.75;
+  const rows = 16;
   for (const side of [-1, 1] as const) {
-    const cx = side * 0.78;
-    addVertex(cx - halfWidth, poolY, zNear, 0, 0);
-    addVertex(cx - halfWidth, poolY, zFar, 0, 1);
-    addVertex(cx + halfWidth, poolY, zNear, 1, 0);
-    addVertex(cx + halfWidth, poolY, zNear, 1, 0);
-    addVertex(cx - halfWidth, poolY, zFar, 0, 1);
-    addVertex(cx + halfWidth, poolY, zFar, 1, 1);
+    const cx = side * 0.72;
+    for (let r = 0; r < rows; r++) {
+      const t0 = r / rows;
+      const t1 = (r + 1) / rows;
+      const z0 = lerp(zNear, zFar, t0);
+      const z1 = lerp(zNear, zFar, t1);
+      const h0 = lerp(halfNear, halfFar, t0);
+      const h1 = lerp(halfNear, halfFar, t1);
+      addVertex(cx - h0, 0, z0, 0, t0);
+      addVertex(cx - h1, 0, z1, 0, t1);
+      addVertex(cx + h0, 0, z0, 1, t0);
+      addVertex(cx + h0, 0, z0, 1, t0);
+      addVertex(cx - h1, 0, z1, 0, t1);
+      addVertex(cx + h1, 0, z1, 1, t1);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeBoundingSphere();
   return geo;

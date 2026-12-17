@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mulberry32 } from "./math";
+import { clamp01, mulberry32, smoothstep } from "./math";
 
 function createCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement("canvas");
@@ -216,6 +216,46 @@ export function createLightPoolTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 2;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Proiezione a terra di un faro anteriore: parte stretto e intenso vicino
+ * all'auto, si allarga a ventaglio e sfuma dolcemente in lontananza.
+ * uv.y = 0 è il bordo vicino (paraurti), uv.y = 1 il fondo del fascio.
+ */
+export function createHeadlightProjectionTexture(): THREE.CanvasTexture {
+  const width = 128;
+  const height = 256;
+  const [canvas, ctx] = createCanvas(width, height);
+  const img = ctx.createImageData(width, height);
+  for (let y = 0; y < height; y++) {
+    // Con flipY attivo la riga in alto (y = 0) corrisponde a v = 1 (lontano).
+    const t = 1 - y / (height - 1);
+    const nearFade = smoothstep(0, 0.035, t);
+    const along = nearFade * Math.pow(1 - t, 1.5) * (0.82 + 0.18 * Math.exp(-t * 14));
+    const beamHalf = 0.36 + 0.56 * t;
+    for (let x = 0; x < width; x++) {
+      const u = x / (width - 1);
+      const nx = Math.abs(u * 2 - 1);
+      const q = clamp01(1 - nx / beamHalf);
+      const smooth = q * q * (3 - 2 * q);
+      const lateral = smooth * (0.72 + 0.28 * smooth);
+      const a = clamp01(along * lateral);
+      const i = (y * width + x) * 4;
+      img.data[i] = 255;
+      img.data[i + 1] = 239;
+      img.data[i + 2] = 210;
+      img.data[i + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.ClampToEdgeWrapping;

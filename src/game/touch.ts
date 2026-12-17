@@ -3,7 +3,7 @@ import { EMPTY_TOUCH_STATE, type TouchDriveState } from "./input";
 type DriveAction = keyof TouchDriveState;
 type TouchCommand = "camera" | "recover" | "pause";
 
-const DRIVE_ACTIONS: readonly DriveAction[] = ["throttle", "brake", "left", "right", "handbrake"];
+const DRIVE_ACTIONS: readonly DriveAction[] = ["throttle", "brake", "left", "right"];
 const TOUCH_COMMANDS: readonly TouchCommand[] = ["camera", "recover", "pause"];
 
 export interface TouchControlsHandlers {
@@ -37,7 +37,7 @@ export function prefersTouchControls(): boolean {
 
 /**
  * Pulsanti di guida su schermo. Ogni dito è tracciato per pointerId, così
- * sterzo, gas, freno e freno a mano restano premuti insieme senza conflitti.
+ * sterzo, gas e freno restano premuti insieme senza conflitti.
  */
 export class TouchControls {
   private readonly root: HTMLElement;
@@ -49,7 +49,6 @@ export class TouchControls {
     brake: 0,
     left: 0,
     right: 0,
-    handbrake: 0,
   };
   private enabled = false;
   private abort: AbortController | null = null;
@@ -176,7 +175,6 @@ export class TouchControls {
       brake: this.counts.brake > 0,
       left: this.counts.left > 0,
       right: this.counts.right > 0,
-      handbrake: this.counts.handbrake > 0,
     };
     this.handlers.onDrive(state);
   }
