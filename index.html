@@ -37,7 +37,10 @@
       <div id="hud" class="hud is-hidden">
         <section class="hud-panel timing-card" aria-label="Tempi sul giro">
           <div class="timing-main">
-            <span class="label">GIRO <b id="lap-count" class="mono">01</b></span>
+            <span class="label"
+              >POS <b id="race-position" class="mono">5</b>/<span id="race-field">6</span> · GIRO
+              <b id="lap-count" class="mono">01</b></span
+            >
             <span id="lap-time" class="mono time-big">00:00.000</span>
           </div>
           <div class="timing-sub">
@@ -85,6 +88,8 @@
             </div>
           </div>
         </section>
+
+        <div id="rival-markers" class="rival-markers" aria-hidden="true"></div>
 
         <div id="toast" class="toast" role="status"></div>
 
@@ -279,6 +284,27 @@
             >
               <span class="fullscreen-icon" aria-hidden="true"></span>
               <span class="chip-label">SCHERMO INTERO</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────── Fine gara ───────────── -->
+      <div id="race-over" class="overlay pause-overlay race-overlay is-hidden">
+        <div class="pause-card race-card">
+          <span class="eyebrow">CRASH DERBY · 8 GIRI</span>
+          <h2 id="race-title">GARA FINITA</h2>
+          <p id="race-subtitle" class="race-subtitle"></p>
+          <div class="pause-stats">
+            <div><span class="label">POSIZIONE</span><b id="race-final-position" class="mono">P1 / 6</b></div>
+            <div><span class="label">TEMPO</span><b id="race-time" class="mono">00:00.000</b></div>
+            <div><span class="label">DANNI</span><b id="race-score" class="mono">00000</b></div>
+          </div>
+          <div class="pause-actions">
+            <button id="race-restart-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">NUOVA GARA</span>
+              <span class="btn-meta desktop-only">Invio</span>
+              <span class="btn-meta touch-only">Tocca per ripartire</span>
             </button>
           </div>
         </div>

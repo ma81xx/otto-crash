@@ -1,6 +1,6 @@
 # OTTO — Crash Circuit
 
-Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso** e un crash derby contro cinque rivali guidate dall'IA, con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
+Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso** e un crash derby di **8 giri** contro cinque rivali guidate dall'IA, con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
 
 ![Stack](https://img.shields.io/badge/Three.js-0.187-black) ![Fisica](https://img.shields.io/badge/Rapier3D-0.21-orange) ![Build](https://img.shields.io/badge/Vite-8-blue)
 
@@ -41,13 +41,14 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
+| Nuova gara (a fine gara) | `Invio` o `NUOVA GARA` | tocca `NUOVA GARA` |
 
 I comandi touch sono **multi-dito**: puoi tenere premuti gas e sterzo insieme. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
 
 ## Cosa c'è nel gioco
 
 - **Circuito ad otto** generato proceduralmente: anello a lemniscata piatto con **incrocio centrale a raso**, barriere e cordoli aperti sull'incrocio, asfalto di raccordo, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
-- **Crash derby**: cinque auto rivali con fisica completa e colori distinti girano in autonomia seguendo traiettorie, curvatura e recupero automatico. Giocatore e rivali partono insieme da una **griglia a due colonne**; le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore.
+- **Crash derby su 8 giri**: cinque auto rivali con fisica completa e colori distinti girano in autonomia seguendo traiettorie, curvatura e recupero automatico. Giocatore e rivali partono insieme da una **griglia a due colonne**; le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore. Sopra ogni rivale compaiono **posizione in gara** e una **piccola barra di integrità**; la classifica live è nel timer (`POS x/6`). Con integrità ridotta calano potenza e velocità massima (circa il 77% a metà integrità) e anche le rivali rallentano i propri obiettivi di velocità; quando l'integrità scende a zero l'auto è distrutta: motore spento e freni bloccati, non può più guidare né essere recuperata. La gara termina quando la prima auto completa gli **8 giri**, con schermata di risultato e pulsante **NUOVA GARA**.
 - **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo. Le rivali usano la stessa geometria con verniciature diverse.
 - **Guida**: fisica Rapier a 120 Hz, trazione integrale a prevalenza posteriore, sospensioni a ray-cast, freno a mano che riduce l'aderenza posteriore, deportanza e resistenza aerodinamica, limitatore di velocità, danni al motore che riducono la potenza e fumano. L'acceleratore risponde subito (circa il 97% in 100 ms, sia da tastiera sia da touch).
 - **Cronometraggio**: quattro checkpoint in ordine, giri cronometrati, miglior giro salvato in `localStorage`, settori, punteggio danni e integrità dell'auto.
@@ -80,6 +81,7 @@ public/                    font locali, favicon, manifest.webmanifest, sw.js, ic
 src/game/
   game.ts                  loop a passo fisso, contatti, punteggio, giri, regia UI
   ai.ts                    griglia di partenza e pilota automatico delle rivali
+  race.ts                  tracker giri, progresso continuo e classifica di gara
   fullscreen.ts            Fullscreen API, stato schermo intero/PWA standalone
   track.ts                 circuito ad otto, incrocio a raso, barriere, gantry
   environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri
@@ -102,12 +104,15 @@ tests/input.test.ts        test unitari su comandi touch e smorzamento assi
 tests/ai.test.ts           test unitari su griglia di partenza e sterzo IA
 tests/slowmo.test.ts       test unitari su soglie del rallentatore
 tests/performance.test.ts  test unitari su risoluzione adattiva e device modesti
+tests/race.test.ts         test unitari su giri, progresso e posizioni di gara
+tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 ```
 
 ## Note tecniche
 
 - La deformazione è un **modello ibrido**, non un soft-body FEM completo: il telaio resta un corpo rigido Rapier e la lamiera è una mesh ad alta densità deformata plasticamente dagli impulsi reali di collisione. Questo permette di mantenere stabilità e 60 fps con detriti e rallentatore attivi.
 - Le rivali usano lo stesso telaio fisico e la stessa carrozzeria deformabile del giocatore. Il pilota automatico (`src/game/ai.ts`) segue la linea della pista con un offset personale, rallenta in curva usando la curvatura precalcolata e si ricolloca in pista se viene ribaltato o bloccato. I detriti sono separati per auto tramite un prefisso sull'id sorgente, così il ripristino di una vettura non rimuove i pezzi delle altre.
+- La gara usa un tracker per auto (`src/game/race.ts`): il primo passaggio sulla linea avvia il primo giro, i successivi completano i giri; progresso continuo `laps + u` e classifica per posizione. I marker sopra le rivali sono DOM proiettati dalla camera e si sovrappongono il meno possibile; la gara finisce al primo che completa gli 8 giri. Un'auto con integrità ≤ 0,5% è considerata distrutta (`Car.isWrecked`): non riceve coppia, frena e non viene recuperata.
 - L'incrocio centrale è a raso: `Track` mantiene la pista piatta, interrompe barriere, cordoli, linee e ghiaia attorno al centro e copre la sovrapposizione dei due nastri d'asfalto con piastre di raccordo.
 - La fisica gira a **120 Hz** con accumulatore e rendering interpolato dal vsync; il rallentatore rallenta solo il tempo simulato. Il delta reale è limitato a `8 / 120 s`, così fino a ~15 fps la simulazione non perde tempo.
 - La qualità `Prestazioni` usa una risoluzione dinamica: parte a `0.65×` su ≤4 core/3 GB, `0.8×` su ≤6 core/4 GB e `0.85×` su touch, scende di 0.1× se gli FPS restano sotto 42 per 2 s e risale di 0.1× se restano sopra 56 per 5 s (minimo 0.6×). Le auto uniscono le parti statiche per materiale e i cerchi in un'unica mesh, mantenendo separati solo pannelli deformabili, parti staccabili e vetri; su touch HUD e pulsanti evitano il blur di sfondo e l'HUD si aggiorna a 20 Hz.

@@ -1,6 +1,13 @@
 import * as THREE from "three";
-import { EMPTY_INPUT, type Car, type CarInput } from "./car";
+import { EMPTY_INPUT, integrityPerformanceFactor, type Car, type CarInput } from "./car";
 import { clamp, clamp01, damp, TAU, wrap01 } from "./math";
+import {
+  createRaceTracker,
+  raceCompleted,
+  raceProgress as computeRaceProgress,
+  registerStartLineCrossing,
+  type RaceTracker,
+} from "./race";
 import { TRACK, type Track } from "./track";
 
 /** Griglia di partenza a due colonne: slot pari a lateral negativo, dispari a positivo. */
@@ -67,6 +74,7 @@ export class AIDriver {
   u: number;
   sampleIndex: number;
   recoveries = 0;
+  private raceTracker: RaceTracker = createRaceTracker();
 
   private steer = 0;
   private throttle = 0;
@@ -101,15 +109,43 @@ export class AIDriver {
     this.wrongWayTime = 0;
     this.flippedTime = 0;
     this.recoveries = 0;
+    this.raceTracker = createRaceTracker();
     this.writeInput(0, 0, 0, false);
+  }
+
+  get raceProgress(): number {
+    return computeRaceProgress(this.raceTracker, this.u);
+  }
+
+  get raceFinished(): boolean {
+    return raceCompleted(this.raceTracker);
+  }
+
+  get raceLaps(): number {
+    return this.raceTracker.laps;
   }
 
   update(dt: number): CarInput {
     const car = this.car;
+    const prevU = this.u;
     const pos = car.position(this.tmpPos);
     const nearest = this.track.nearest(pos, this.sampleIndex, 36);
     this.sampleIndex = nearest.index;
     this.u = this.track.refineU(pos, nearest);
+    registerStartLineCrossing(this.raceTracker, prevU, this.u);
+
+    // Auto distrutta: resta ferma dov'è, senza recupero automatico.
+    if (car.isWrecked) {
+      this.reaction = 0;
+      this.steer = damp(this.steer, 0, 10, dt);
+      this.throttle = 0;
+      this.brake = 0;
+      this.stuckTime = 0;
+      this.wrongWayTime = 0;
+      this.flippedTime = 0;
+      this.writeInput(0, 0, 0, false);
+      return this.input;
+    }
 
     if (this.reaction > 0) {
       this.reaction -= dt;
@@ -144,17 +180,19 @@ export class AIDriver {
     );
 
     // Velocità obiettivo: limite di punta più il vincolo di curvatura dei prossimi metri.
+    // Un'auto con integrità ridotta rallenta anche nelle traiettorie scelte dall'IA.
+    const integrityFactor = integrityPerformanceFactor(car.telemetry.integrity);
     const maxSpeed = this.config.maxSpeed ?? 25.5;
     const maxLatAccel = this.config.maxLatAccel ?? 7.5;
-    let targetSpeed = maxSpeed * this.config.pace;
+    let targetSpeed = maxSpeed * this.config.pace * integrityFactor;
     const samplesPerMeter = this.track.samples.length / this.track.length;
     const lookSamples = Math.round(34 * samplesPerMeter);
     for (let d = 2; d <= lookSamples; d += 4) {
       const k = this.track.curvature[(this.sampleIndex + d) % this.track.samples.length];
-      const corner = Math.sqrt(maxLatAccel / Math.max(k, 1e-4)) * this.config.pace;
+      const corner = Math.sqrt(maxLatAccel / Math.max(k, 1e-4)) * this.config.pace * integrityFactor;
       if (corner < targetSpeed) targetSpeed = corner;
     }
-    targetSpeed = Math.max(targetSpeed, 7.5);
+    targetSpeed = Math.max(targetSpeed, 7.5 * integrityFactor);
 
     const speedDiff = targetSpeed - Math.max(0, forwardSpeed);
     let throttleTarget = 0;

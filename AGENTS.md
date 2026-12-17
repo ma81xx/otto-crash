@@ -45,6 +45,7 @@ public/                     font locali, fonts.css, favicon, manifest.webmanifes
 src/game/
   game.ts                   loop, passi fissi, contatti, punteggio, giri, regia UI
   ai.ts                     griglia di partenza e pilota automatico delle rivali
+  race.ts                   giri di gara, progresso continuo e classifica (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
   track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider statici
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri
@@ -68,6 +69,8 @@ tests/input.test.ts         test unitari su input touch e smorzamento assi
 tests/ai.test.ts            test unitari su griglia di partenza e sterzo IA
 tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
 tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
+tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
+tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -141,6 +144,35 @@ docs/screenshots/           screenshot usati nel README (versionati)
   tra rivali è ridotto e riprodotto una sola volta per collisione.
 - `debugCrash()` parcheggia le rivali lontano dalla zona di prova con reazione alta,
   così i test di crash del giocatore restano deterministici.
+- Gara: `race.ts` definisce `RACE_LAPS = 8`, `RaceTracker`, `registerStartLineCrossing`,
+  `raceProgress` e `computeRacePositions` (puri, testati in `tests/race.test.ts`).
+  Il primo passaggio in avanti sulla linea (u 0.99→0.01) avvia il giro 1 senza
+  completarlo; i successivi completano un giro. Servono quindi 9 passaggi per
+  completare 8 giri. Sia il giocatore (`Game.playerRace`) sia ogni `AIDriver`
+  (`raceTracker`) usano lo stesso schema. `Game.updateProgress()` registra il
+  passaggio del giocatore, `AIDriver.update()` quello delle rivali.
+- `Game.checkRaceFinish()` termina la gara al primo che completa gli 8 giri:
+  `Game.finishRace(winnerIndex)` passa allo stato `"finished"`, ferma fisica/audio,
+  calcola le posizioni e mostra `#race-over` (`GameUI.showRaceOver`). Da lì
+  `restartFromRace()` (pulsante `#race-restart-btn` o Invio) riavvia dalla griglia.
+  Non lasciare che il loop fisico continui dopo `"finished"`.
+- In gara `Game.updateRacePositions()` aggiorna `racePositions` (giocatore in
+  `HudData.position`, mostrato come `POS x/6` nel timer) e `updateRaceMarkers()`
+  proietta i marker DOM `.rival-marker` sopra ogni rivale con posizione e barra
+  integrità (via `GameUI.updateRivalMarkers`). I marker si nascondono in menu,
+  pausa, cinema e fuori schermo; evitare sovrapposizioni tra etichette vicine.
+- Prestazioni e integrità: `integrityPerformanceFactor(integrity)` (0.55→1) e
+  `integrityTopSpeed(integrity)` (46→72 m/s) in `car.ts`, pure e testate in
+  `tests/car-performance.test.ts`. `Car.preStep()` moltiplica il fattore motore per
+  quel valore e abbassa il limitatore di velocità; `AIDriver.update()` scala anche
+  la velocità obiettivo (rette e curve) per lo stesso fattore. Non rimuovere questa
+  penalizzazione: a metà integrità le prestazioni sono ~77,5%, a zero ~55% (prima
+  del blocco totale).
+- Integrità zero: `INTEGRITY_WRECKED = 0.005` in `car.ts` (0% arrotondato in HUD).
+  `Car.isWrecked` fa sì che `preStep()` azzeri coppia/sterzo e applichi freno 260;
+  `AIDriver.update()` esce prima di reazione/recupero e restituisce input nullo;
+  `Game.recoverCar()` rifiuta il recupero. Un'auto distrutta può essere spostata
+  solo dagli urti, non dalla propria guida.
 
 ### Deformazione e detriti
 
@@ -305,9 +337,10 @@ yarn test
 I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 `pickShardsByProximity`), helper di tempo, curva e soglie slow-motion
 (`tests/slowmo.test.ts`), input touch (`tests/input.test.ts`), griglia/sterzo IA
-(`tests/ai.test.ts`) e risoluzione adattiva (`tests/performance.test.ts`).
-Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o
-DOM.
+(`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
+progresso e classifica di gara (`tests/race.test.ts`) e prestazioni per integrità
+(`tests/car-performance.test.ts`). Aggiungete test per ogni nuova funzione pura;
+evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
 
@@ -356,6 +389,10 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
    vengono riparate/riposizionate al reset; `__otto.state().rivals` le riepiloga.
 9. Rallentatore: toggle in menu/pausa persistente; da spento nessun crash attiva
    cinema o timeScale < 1; da acceso le soglie ridotte evitano regie sui urti lievi.
+10. Gara: marker con posizione e barra integrità sopra ogni rivale, `POS x/6` nel
+    timer, prima auto sugli 8 giri che chiude la gara con overlay e `NUOVA GARA`.
+    Auto con integrità ridotta vanno più lentamente (giocatore e rivali); con
+    integrità 0% non accelerano più e non recuperano.
 
 ## Convenzioni di stile
 

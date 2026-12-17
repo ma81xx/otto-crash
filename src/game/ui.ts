@@ -1,4 +1,5 @@
 import type { FullscreenState } from "./fullscreen";
+import { RACE_LAPS } from "./race";
 import { clamp01, formatTime, padScore } from "./math";
 
 export type QualityLevel = "high" | "low";
@@ -12,6 +13,7 @@ export interface UIHandlers {
   onSlowMoToggle: () => void;
   onFullscreen: () => void;
   onInstall: () => void;
+  onRaceRestart: () => void;
 }
 
 export interface HudData {
@@ -24,6 +26,25 @@ export interface HudData {
   gear: string;
   score: number;
   integrity: number;
+  position: number;
+}
+
+export interface RivalMarkerData {
+  x: number;
+  y: number;
+  visible: boolean;
+  position: number;
+  integrity: number;
+  dead: boolean;
+}
+
+export interface RaceOverData {
+  winner: boolean;
+  position: number;
+  total: number;
+  time: number;
+  score: number;
+  winnerName: string | null;
 }
 
 export interface CinemaCaption {
@@ -76,6 +97,23 @@ export class GameUI {
   private pauseBest = byId<HTMLElement>("pause-best");
   private pauseCrashes = byId<HTMLElement>("pause-crashes");
   private pauseScore = byId<HTMLElement>("pause-score");
+  private racePosition = byId<HTMLElement>("race-position");
+  private raceField = byId<HTMLElement>("race-field");
+  private rivalLayer = byId<HTMLDivElement>("rival-markers");
+  private raceOver = byId<HTMLDivElement>("race-over");
+  private raceTitle = byId<HTMLElement>("race-title");
+  private raceSubtitle = byId<HTMLParagraphElement>("race-subtitle");
+  private raceFinalPosition = byId<HTMLElement>("race-final-position");
+  private raceTime = byId<HTMLElement>("race-time");
+  private raceScore = byId<HTMLElement>("race-score");
+  private raceRestartBtn = byId<HTMLButtonElement>("race-restart-btn");
+  private rivalMarkers: Array<{
+    root: HTMLDivElement;
+    pos: HTMLElement;
+    fill: HTMLElement;
+    lastPosition: number;
+    lastState: string;
+  }> = [];
   private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
   private quality: QualityLevel = "low";
   private lastHud: Record<string, string | number> = {};
@@ -100,6 +138,74 @@ export class GameUI {
     for (const btn of this.fullscreenButtons) {
       btn.addEventListener("click", () => handlers.onFullscreen());
     }
+    this.raceRestartBtn.addEventListener("click", () => handlers.onRaceRestart());
+  }
+
+  setRivalCount(count: number): void {
+    while (this.rivalMarkers.length < count) {
+      const root = document.createElement("div");
+      root.className = "rival-marker is-offscreen";
+      const pos = document.createElement("span");
+      pos.className = "rival-pos mono";
+      pos.textContent = `P${this.rivalMarkers.length + 2}`;
+      const bar = document.createElement("span");
+      bar.className = "rival-bar";
+      const fill = document.createElement("i");
+      bar.appendChild(fill);
+      root.append(pos, bar);
+      this.rivalLayer.appendChild(root);
+      this.rivalMarkers.push({ root, pos, fill, lastPosition: this.rivalMarkers.length + 2, lastState: "" });
+    }
+    while (this.rivalMarkers.length > count) {
+      const marker = this.rivalMarkers.pop();
+      marker?.root.remove();
+    }
+    this.raceField.textContent = String(count + 1);
+  }
+
+  updateRivalMarkers(markers: RivalMarkerData[]): void {
+    for (let i = 0; i < this.rivalMarkers.length; i++) {
+      const marker = this.rivalMarkers[i];
+      const data = markers[i];
+      if (!data || !data.visible) {
+        marker.root.classList.add("is-offscreen");
+        continue;
+      }
+      marker.root.classList.remove("is-offscreen");
+      marker.root.style.transform = `translate3d(${data.x.toFixed(1)}px, ${data.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      if (marker.lastPosition !== data.position) {
+        marker.lastPosition = data.position;
+        marker.pos.textContent = `P${data.position}`;
+      }
+      const integrity = clamp01(data.integrity);
+      marker.fill.style.transform = `scaleX(${integrity})`;
+      let state = "";
+      if (data.dead || integrity <= 0.005) state = "is-dead";
+      else if (integrity <= 0.25) state = "is-bad";
+      else if (integrity <= 0.5) state = "is-warn";
+      if (state !== marker.lastState) {
+        marker.root.classList.remove("is-warn", "is-bad", "is-dead");
+        if (state) marker.root.classList.add(state);
+        marker.lastState = state;
+      }
+    }
+  }
+
+  showRaceOver(data: RaceOverData): void {
+    this.raceTitle.textContent = data.winner ? "HAI VINTO!" : "GARA FINITA";
+    this.raceSubtitle.textContent = data.winner
+      ? `Hai completato gli ${RACE_LAPS} giri in testa al crash derby.`
+      : `${data.winnerName ?? "Un avversario"} ha tagliato il traguardo per primo. Chiudi in P${data.position}.`;
+    this.raceFinalPosition.textContent = `P${data.position} / ${data.total}`;
+    this.raceTime.textContent = formatTime(data.time);
+    this.raceScore.textContent = padScore(data.score);
+    this.raceOver.classList.remove("is-hidden");
+    window.setTimeout(() => this.raceRestartBtn.focus(), 60);
+  }
+
+  hideRaceOver(): void {
+    this.raceOver.classList.add("is-hidden");
+    this.canvas.focus({ preventScroll: true });
   }
 
   setLoadingSub(text: string): void {
@@ -217,6 +323,7 @@ export class GameUI {
     const rpm = String(Math.round(data.rpm / 10) * 10);
     const score = padScore(data.score);
     const lap = String(data.lapCount).padStart(2, "0");
+    const position = String(data.position);
     const integrityPct = Math.round(clamp01(data.integrity) * 100);
 
     if (force || this.lastHud.lapTimeText !== lapText) {
@@ -230,6 +337,10 @@ export class GameUI {
     if (force || this.lastHud.lapCount !== lap) {
       this.lapCount.textContent = lap;
       this.lastHud.lapCount = lap;
+    }
+    if (force || this.lastHud.racePosition !== position) {
+      this.racePosition.textContent = position;
+      this.lastHud.racePosition = position;
     }
     if (force || this.lastHud.speedKmh !== speed) {
       this.speedValue.textContent = speed;

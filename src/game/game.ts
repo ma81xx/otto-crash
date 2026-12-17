@@ -25,6 +25,15 @@ import { FullscreenController } from "./fullscreen";
 import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
 import { shouldTriggerSlowMo } from "./slowmo";
 import {
+  RACE_LAPS,
+  computeRacePositions,
+  createRaceTracker,
+  raceCompleted,
+  raceProgress,
+  registerStartLineCrossing,
+  type RaceTracker,
+} from "./race";
+import {
   initialLowPowerScale,
   nextAdaptiveResolution,
   shouldDisableAntialias,
@@ -43,6 +52,7 @@ const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_KEY = "otto.slowmo.v1";
 const COLLISION_GAIN = 0.5;
 const RIVAL_COLORS = [0x2f7bff, 0xffb31f, 0x20c997, 0xa259ff, 0xf2f2f2];
+const RIVAL_NAMES = ["BLU", "GIALLA", "VERDE", "VIOLA", "BIANCA"];
 const RIVAL_LANES = [-2.9, 2.6, -1.2, 1.4, -3.1];
 const RIVAL_PACES = [1.0, 0.96, 0.92, 1.03, 0.9];
 
@@ -159,6 +169,7 @@ interface CarColliderEntry {
 interface Rival {
   car: Car;
   ai: AIDriver;
+  name: string;
   slot: number;
   launchDelay: number;
 }
@@ -170,6 +181,8 @@ export interface RivalDebugState {
   z: number;
   recoveries: number;
   integrity: number;
+  raceLaps: number;
+  position: number;
 }
 
 export interface DebugState {
@@ -204,6 +217,9 @@ export interface DebugState {
   simTime: number;
   wheelsOnGround: number;
   lastImpact: { panel: string; severity: number; dentDepth: number; detached: string[] } | null;
+  raceLaps: number;
+  racePosition: number;
+  raceClock: number;
   rivals: RivalDebugState[];
 }
 
@@ -235,7 +251,7 @@ export class Game {
   private cars: Car[] = [];
   private carColliderZones = new Map<number, CarColliderEntry>();
 
-  private state: "menu" | "playing" | "paused" = "menu";
+  private state: "menu" | "playing" | "paused" | "finished" = "menu";
   private quality: QualityLevel = "low";
   private audioMuted = false;
   private slowMoEnabled = true;
@@ -265,6 +281,10 @@ export class Game {
   };
   private score = 0;
   private crashes = 0;
+  private playerRace: RaceTracker = createRaceTracker();
+  private racePositions: number[] = [1, 2, 3, 4, 5, 6];
+  private raceClock = 0;
+  private raceWinner: number | null = null;
   private contactBursts = new Map<string, ContactBurst>();
   private pendingEvents: PendingForceEvent[] = [];
   private pendingCameraSnap = false;
@@ -332,7 +352,9 @@ export class Game {
       onInstall: () => {
         void promptInstall();
       },
+      onRaceRestart: () => this.restartFromRace(),
     });
+    this.ui.setRivalCount(this.rivals.length);
     this.ui.setQuality(this.quality);
     this.ui.setAudioMuted(this.audioMuted);
     this.ui.setSlowMoEnabled(this.slowMoEnabled);
@@ -393,7 +415,13 @@ export class Game {
         pace: RIVAL_PACES[i % RIVAL_PACES.length],
         reactionTime: launchDelay,
       });
-      this.rivals.push({ car, ai, slot, launchDelay });
+      this.rivals.push({
+        car,
+        ai,
+        name: RIVAL_NAMES[i % RIVAL_NAMES.length],
+        slot,
+        launchDelay,
+      });
     }
     this.cars = [this.car, ...this.rivals.map((r) => r.car)];
     for (let ci = 0; ci < this.cars.length; ci++) {
@@ -539,6 +567,13 @@ export class Game {
       void this.fullscreen.toggle();
       return;
     }
+    if (this.state === "finished") {
+      if (e.code === "Enter") {
+        e.preventDefault();
+        this.restartFromRace();
+      }
+      return;
+    }
     if (e.code === "Enter") {
       if (this.state === "menu") {
         e.preventDefault();
@@ -639,6 +674,9 @@ export class Game {
     this.score = 0;
     this.crashes = 0;
     this.lastReport = null;
+    this.playerRace = createRaceTracker();
+    this.raceClock = 0;
+    this.raceWinner = null;
     this.accumulator = 0;
     this.simTime = 0;
     this.cinemaUiActive = false;
@@ -648,6 +686,7 @@ export class Game {
     this.releaseDriveInput();
     this.director.resetForSession();
     this.director.snapToChase(this.cameraContext("drive"));
+    this.updateRacePositions();
     this.ui.updateHud(this.buildHudData(), true);
   }
 
@@ -681,6 +720,114 @@ export class Game {
     this.ui.showToast("SESSIONE RIPRISTINATA · SI RIPARTE DALLA GRIGLIA", 2200);
   }
 
+  private restartFromRace(): void {
+    if (this.state !== "finished") return;
+    this.state = "playing";
+    this.audio.resume();
+    this.ui.hideRaceOver();
+    this.resetSession();
+    this.ui.showToast("NUOVA GARA · VIA LIBERA", 2000);
+    this.lastTime = performance.now();
+  }
+
+  private updateRacePositions(): void {
+    const entries = [
+      {
+        progress: raceProgress(this.playerRace, this.progress.u),
+        finishedOrder: this.raceWinner === 0 ? 0 : null,
+      },
+    ];
+    for (let i = 0; i < this.rivals.length; i++) {
+      entries.push({
+        progress: this.rivals[i].ai.raceProgress,
+        finishedOrder: this.raceWinner === i + 1 ? 0 : null,
+      });
+    }
+    this.racePositions = computeRacePositions(entries);
+  }
+
+  private updateRaceMarkers(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const show = this.state === "playing";
+    const markers = this.rivals.map((rival, i) => {
+      const p = rival.car.group.position;
+      this.tmpV1.set(p.x, p.y + 2.15, p.z);
+      const distance = this.camera.position.distanceTo(this.tmpV1);
+      this.tmpV1.project(this.camera);
+      const visible =
+        show &&
+        this.tmpV1.z > -1 &&
+        this.tmpV1.z < 1 &&
+        Math.abs(this.tmpV1.x) < 1.02 &&
+        Math.abs(this.tmpV1.y) < 1.02 &&
+        distance < 75;
+      return {
+        x: (this.tmpV1.x * 0.5 + 0.5) * w,
+        y: (-this.tmpV1.y * 0.5 + 0.5) * h,
+        visible,
+        position: this.racePositions[i + 1] ?? i + 2,
+        integrity: rival.car.telemetry.integrity,
+        dead: rival.car.isWrecked,
+      };
+    });
+
+    // Evita che due etichette vicine si coprano: le più in alto restano sopra.
+    const order = markers
+      .map((m, i) => ({ m, i }))
+      .filter(({ m }) => m.visible)
+      .sort((a, b) => a.m.y - b.m.y);
+    const placed: Array<{ x: number; y: number }> = [];
+    for (const { m } of order) {
+      for (let guard = 0; guard < 6; guard++) {
+        const hit = placed.find((p) => Math.abs(p.x - m.x) < 42 && Math.abs(p.y - m.y) < 28);
+        if (!hit) break;
+        m.y = hit.y - 28;
+      }
+      m.y = Math.max(10, m.y);
+      placed.push({ x: m.x, y: m.y });
+    }
+
+    this.ui.updateRivalMarkers(markers);
+  }
+
+  private checkRaceFinish(): void {
+    if (this.state !== "playing") return;
+    if (raceCompleted(this.playerRace)) {
+      this.finishRace(0);
+      return;
+    }
+    for (let i = 0; i < this.rivals.length; i++) {
+      if (this.rivals[i].ai.raceFinished) {
+        this.finishRace(i + 1);
+        return;
+      }
+    }
+  }
+
+  private finishRace(winnerIndex: number): void {
+    if (this.state !== "playing") return;
+    this.raceWinner = winnerIndex;
+    this.updateRacePositions();
+    this.state = "finished";
+    this.accumulator = 0;
+    this.releaseDriveInput();
+    this.director.cancelCinema();
+    this.cinemaUiActive = false;
+    this.ui.setCinema(false);
+    this.audio.suspend();
+    this.updateRaceMarkers();
+    const winnerName = winnerIndex > 0 ? (this.rivals[winnerIndex - 1]?.name ?? "AVVERSARIO") : null;
+    this.ui.showRaceOver({
+      winner: winnerIndex === 0,
+      position: this.racePositions[0] ?? 1,
+      total: this.cars.length,
+      time: this.raceClock,
+      score: this.score,
+      winnerName,
+    });
+  }
+
   private toggleAudio(): void {
     this.audioMuted = !this.audioMuted;
     if (!this.audio.ready) this.audio.init();
@@ -712,6 +859,10 @@ export class Game {
 
   private recoverCar(auto: boolean): void {
     if (this.state !== "playing") return;
+    if (this.car.isWrecked) {
+      if (!auto) this.ui.showToast("AUTO DISTRUTTA · NON PUÒ RIPARTIRE", 1600);
+      return;
+    }
     const frame = this.track.frameAtU(this.progress.u);
     this.director.cancelCinema();
     this.cinemaUiActive = false;
@@ -753,7 +904,7 @@ export class Game {
       const simScale = this.director.timeScale;
       this.accumulator += realDt * simScale;
       let steps = 0;
-      while (this.accumulator >= PHYSICS_STEP && steps < FIXED_STEP_MAX) {
+      while (this.accumulator >= PHYSICS_STEP && steps < FIXED_STEP_MAX && this.state === "playing") {
         const drive = this.debugInput ? { ...this.debugInput } : this.input.sample(PHYSICS_STEP);
         this.fixedUpdate(PHYSICS_STEP, drive);
         this.accumulator -= PHYSICS_STEP;
@@ -781,6 +932,10 @@ export class Game {
       }
     }
 
+    this.updateRacePositions();
+    this.camera.updateMatrixWorld();
+    this.updateRaceMarkers();
+
     if (this.state === "playing") {
       this.updateAudio(realDt);
       // HUD a 20 Hz: sufficiente per velocità/tempo e molto più leggero sulla CPU mobile.
@@ -803,6 +958,7 @@ export class Game {
 
   private fixedUpdate(dt: number, input: CarInput): void {
     this.simTime += dt;
+    this.raceClock += dt;
     this.speedBeforeStep = this.car.telemetry.speedKmh;
     for (const rival of this.rivals) {
       rival.car.preStep(dt, rival.ai.update(dt));
@@ -815,6 +971,7 @@ export class Game {
     this.finalizeContactBursts();
     this.updateProgress(dt);
     this.updateRecoveryCheck();
+    this.checkRaceFinish();
   }
 
   private render(): void {
@@ -849,6 +1006,7 @@ export class Game {
     const u = this.track.refineU(pos, nearest);
     this.progress.sampleIndex = nearest.index;
     this.progress.u = u;
+    registerStartLineCrossing(this.playerRace, prevU, u);
 
     // Passaggio dal traguardo (avanti): ultimo quarto -> primo quarto
     const crossedStart = prevU > 0.8 && u < 0.2;
@@ -892,6 +1050,7 @@ export class Game {
   }
 
   private updateRecoveryCheck(): void {
+    if (this.car.isWrecked) return;
     const pos = this.car.position(this.tmpV1);
     if (this.car.isFlipped() || pos.y < -2.5) {
       this.recoverCar(true);
@@ -1167,12 +1326,13 @@ export class Game {
       lapTime: this.progress.lapTime,
       lapRunning: this.progress.lapRunning,
       bestLap: this.progress.bestLap,
-      lapCount: this.progress.completedLaps + 1,
+      lapCount: Math.min(this.progress.completedLaps + 1, RACE_LAPS),
       speedKmh: t.speedKmh,
       rpm: t.rpm,
       gear: t.gear,
       score: this.score,
       integrity: this.car.getIntegrity(),
+      position: this.racePositions[0] ?? 1,
     };
   }
 
@@ -1231,7 +1391,7 @@ export class Game {
     const attachedParts = this.car.visual.parts.filter((p) => !p.detached).length;
     const intactGlass = this.car.visual.glassPanes.filter((g) => !g.shattered).length;
     const t = this.car.telemetry;
-    const rivals = this.rivals.map((rival) => {
+    const rivals = this.rivals.map((rival, i) => {
       const p = rival.car.position(new THREE.Vector3());
       return {
         u: Number(rival.ai.u.toFixed(4)),
@@ -1240,6 +1400,8 @@ export class Game {
         z: Number(p.z.toFixed(2)),
         recoveries: rival.ai.recoveries,
         integrity: Number(rival.car.getIntegrity().toFixed(3)),
+        raceLaps: rival.ai.raceLaps,
+        position: this.racePositions[i + 1] ?? i + 2,
       };
     });
     return {
@@ -1281,6 +1443,9 @@ export class Game {
             detached: this.lastReport.detached.map((d) => d.id),
           }
         : null,
+      raceLaps: this.playerRace.laps,
+      racePosition: this.racePositions[0] ?? 1,
+      raceClock: Number(this.raceClock.toFixed(2)),
       rivals,
     };
   }

@@ -25,6 +25,19 @@ export interface CarInput {
 
 export const EMPTY_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
+/** Sotto questa integrità (0% arrotondato in HUD) l'auto è distrutta e non può più muoversi. */
+export const INTEGRITY_WRECKED = 0.005;
+
+/** Quanto la carrozzeria danneggiata penalizza motore e velocità (1 = integra, 0.55 = distrutta). */
+export function integrityPerformanceFactor(integrity: number): number {
+  return lerp(0.55, 1, clamp01(integrity));
+}
+
+/** Velocità massima teorica (m/s) in base all'integrità: 259 km/h da integra, 166 km/h a zero. */
+export function integrityTopSpeed(integrity: number): number {
+  return lerp(46, 72, clamp01(integrity));
+}
+
 export interface CarOptions {
   id?: string;
   paintColor?: number;
@@ -240,41 +253,48 @@ export class Car {
     const forwardSpeed = lin.x * forward.x + lin.y * forward.y + lin.z * forward.z;
     const absSpeed = Math.hypot(lin.x, lin.z);
     const engineHealth = clamp01(1 - this.engineDamage);
-    const engineFactor = lerp(0.52, 1, engineHealth);
+    const integrity = clamp01(this.telemetry.integrity);
+    // Carrozzeria danneggiata = meno potenza e velocità massima più bassa.
+    const engineFactor = lerp(0.52, 1, engineHealth) * integrityPerformanceFactor(integrity);
+    const topSpeed = integrityTopSpeed(integrity);
+    const wrecked = this.isWrecked;
 
     // Sterzo progressivo, meno sensibile all'aumentare della velocità.
     // L'auto guarda verso +Z: in Rapier un angolo positivo gira a sinistra, quindi
     // invertiamo il segno per far corrispondere input.steer > 0 alla destra.
     const maxSteer = lerp(0.54, 0.078, smoothstep(0, 46, Math.abs(forwardSpeed)));
-    const steerTarget = -clamp(input.steer, -1, 1) * maxSteer;
+    const steerTarget = wrecked ? 0 : -clamp(input.steer, -1, 1) * maxSteer;
     // Insieme al filtro dell'input, ~50% di sterzata in 100 ms senza scatti.
     const steerRate = Math.abs(input.steer) < 0.02 ? 20 : 18;
     this.steerActual = damp(this.steerActual, steerTarget, steerRate, dt);
 
-    const handbrake = input.handbrake;
+    const handbrake = wrecked ? false : input.handbrake;
     const braking = input.brake > 0.02 && forwardSpeed > 0.8;
     const reversing = input.brake > 0.02 && forwardSpeed <= 0.8 && input.throttle < 0.05;
 
-    // Motore: trazione integrale a prevalenza posteriore, limitatore di velocità
+    // Motore: trazione integrale a prevalenza posteriore, limitatore di velocità.
+    // Un'auto con integrità a zero non riceve più coppia e resta frenata.
     let engineForce = 0;
     let reverseForce = 0;
-    let brakeForce = 0;
+    let brakeForce = wrecked ? 260 : 0;
 
-    if (input.throttle > 0.02 && !braking) {
-      const limiter = 1 - smoothstep(50, 72, Math.max(0, forwardSpeed));
-      engineForce = input.throttle * limiter * engineFactor;
-    }
-    if (input.brake > 0.02) {
-      if (reversing) {
-        const revLimiter = 1 - smoothstep(5.5, 9.5, Math.max(0, -forwardSpeed));
-        reverseForce = input.brake * revLimiter * engineFactor;
-      } else if (braking) {
-        brakeForce = input.brake * 105;
+    if (!wrecked) {
+      if (input.throttle > 0.02 && !braking) {
+        const limiter = 1 - smoothstep(topSpeed - 22, topSpeed, Math.max(0, forwardSpeed));
+        engineForce = input.throttle * limiter * engineFactor;
       }
-    }
-    if (input.throttle > 0.02 && input.brake > 0.02) {
-      // freno e acceleratore insieme: vince il freno
-      engineForce *= 0.15;
+      if (input.brake > 0.02) {
+        if (reversing) {
+          const revLimiter = 1 - smoothstep(5.5, 9.5, Math.max(0, -forwardSpeed));
+          reverseForce = input.brake * revLimiter * engineFactor;
+        } else if (braking) {
+          brakeForce = input.brake * 105;
+        }
+      }
+      if (input.throttle > 0.02 && input.brake > 0.02) {
+        // freno e acceleratore insieme: vince il freno
+        engineForce *= 0.15;
+      }
     }
 
     for (let i = 0; i < WHEEL_SPECS.length; i++) {
@@ -538,6 +558,11 @@ export class Car {
 
   getIntegrity(): number {
     return this.computeIntegrity();
+  }
+
+  /** Auto distrutta: integrità a zero, motore spento e freni bloccati. */
+  get isWrecked(): boolean {
+    return this.telemetry.integrity <= INTEGRITY_WRECKED;
   }
 
   getDamagePips(): Record<"front" | "left" | "right" | "rear", PipState> {
