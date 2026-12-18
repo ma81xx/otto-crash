@@ -57,6 +57,7 @@ src/game/
   fracture.ts               frammentazione griglie in schegge (testata)
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
   effects.ts                particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, segni di gomma
+  wall-scrape.ts            urti radenti contro i muretti: strisciamento e rallentamento (testato)
   audio.ts                  sintesi Web Audio
   camera.ts                 inseguimento, orbita touch, menu, regia slow-motion
   slowmo.ts                 curva temporale del rallentatore (testata)
@@ -73,6 +74,7 @@ tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
 tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
 tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
 tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
+tests/wall-scrape.test.ts   test unitari su strisciamento contro i muretti
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
@@ -91,8 +93,10 @@ docs/screenshots/           screenshot usati nel README (versionati)
    - `rival.ai.update(dt)` e `rival.car.preStep()` per ogni auto rivale
    - `car.preStep()` del giocatore → controlli, forze, `vehicle.updateVehicle()`
    - `world.step(eventQueue)`
+   - `processContactEvents()` → legge gli eventi di forza di tutte le auto, accumula `ContactBurst`
+     e segnala i contatti con i muretti per l'eventuale strisciamento
+   - `applyWallScrapes()` → negli urti radenti riallinea la velocità al muro e la rallenta
    - `car.postStep()` del giocatore e di ogni rivale → sync grafico, ruote, telemetria
-   - `processContactEvents()` → legge gli eventi di forza di tutte le auto e accumula `ContactBurst`
    - `finalizeContactBursts()` → applica danni, punteggio, audio, slow-motion
    - `updateProgress()` → giri, checkpoint, settori del giocatore
    - `updateRecoveryCheck()` → recupero automatico del giocatore se ribaltato o caduto
@@ -115,6 +119,14 @@ docs/screenshots/           screenshot usati nel README (versionati)
   dell'urto* (vedi `processContactEvents` → `burst.lx/ly/lz`). Non riconvertire un
   punto world usando la posa dell'auto dopo che si è mossa: il pannello verrebbe
   scelto male e le ammaccature non colpirebbero i vertici giusti.
+- **Muretti e urti radenti:** `wall-scrape.ts` (`evaluateWallScrape`, `dampScrapeAngular`,
+  puri e testati in `tests/wall-scrape.test.ts`) gestisce gli urti contro i muretti sotto
+  ~15°. `Game` registra velocità/angoli pre-step di tutte le auto, `processContactEvents()`
+  segnala i contatti `wall` e `applyWallScrapes()` riporta la velocità lungo il muro con
+  rallentamento progressivo (`BASE_DECEL + SPEED_DECEL·v`) e smorza la rotazione da spigolo,
+  così l'auto striscia invece di inchiodarsi. Gli urti oltre l'angolo massimo restano
+  fisica normale; non trasformare tutti gli urti in strisciamento. Le collisioni con
+  muretti continuano a generare `ContactBurst`, danni, scintille e audio.
 - La direzione dell'ammaccatura è "verso l'interno" dell'auto, cioè dal punto di
   contatto verso il centro del telaio (`localInward`).
 - La gravità `severity` è un delta-v equivalente: `totalDv * COLLISION_GAIN`
@@ -415,8 +427,8 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 (`tests/ai.test.ts`), risoluzione adattiva (`tests/performance.test.ts`), giri,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
 (`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`),
-countdown di partenza (`tests/countdown.test.ts`) e orbita touch della telecamera
-(`tests/camera-look.test.ts`).
+countdown di partenza (`tests/countdown.test.ts`), orbita touch della telecamera
+(`tests/camera-look.test.ts`) e strisciamento sui muretti (`tests/wall-scrape.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
@@ -493,6 +505,10 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
     GIALLA costante ma con frenata più tardiva, VERDE più lenta); nessuna deve finire
     contro i muri a ogni curva o restare bloccata. Il test puro in `tests/ai.test.ts`
     verifica taglio curva e frenata cinematica.
+14. Muretti: un urto a 4–12° a ~110 km/h non deve inchiodare l'auto: deve restare
+    incollata al muro, slittare lungo esso con yaw stabile e perdere velocità in modo
+    graduale (ancora ~60 km/h dopo 2,5 s), continuando a generare danno/scintille.
+    Oltre ~15° l'assist non interviene e l'urto resta gestito dalla fisica normale.
 
 ## Convenzioni di stile
 

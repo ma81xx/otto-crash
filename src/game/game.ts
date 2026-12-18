@@ -46,6 +46,7 @@ import {
   countdownSnapshot,
   type CountdownPhase,
 } from "./countdown";
+import { dampScrapeAngular, evaluateWallScrape } from "./wall-scrape";
 import { canInstall, onInstallAvailabilityChange, promptInstall } from "../pwa";
 
 const PHYSICS_STEP = 1 / 120;
@@ -382,6 +383,11 @@ export class Game {
   private raceWinner: number | null = null;
   private contactBursts = new Map<string, ContactBurst>();
   private pendingEvents: PendingForceEvent[] = [];
+  private preStepLin: Array<{ x: number; y: number; z: number }> = [];
+  private preStepAng: Array<{ x: number; y: number; z: number }> = [];
+  private wallScrapeFlag: boolean[] = [];
+  private wallScrapeNormalX: number[] = [];
+  private wallScrapeNormalZ: number[] = [];
   private pendingCameraSnap = false;
   private cinemaUiActive = false;
   private lastReport: DamageReport | null = null;
@@ -530,6 +536,11 @@ export class Game {
       });
     }
     this.cars = [this.car, ...this.rivals.map((r) => r.car)];
+    this.preStepLin = this.cars.map(() => ({ x: 0, y: 0, z: 0 }));
+    this.preStepAng = this.cars.map(() => ({ x: 0, y: 0, z: 0 }));
+    this.wallScrapeFlag = this.cars.map(() => false);
+    this.wallScrapeNormalX = this.cars.map(() => 0);
+    this.wallScrapeNormalZ = this.cars.map(() => 0);
     for (let ci = 0; ci < this.cars.length; ci++) {
       for (const [handle, zone] of this.cars[ci].colliderZones) {
         this.carColliderZones.set(handle, { carIndex: ci, zone });
@@ -1117,18 +1128,61 @@ export class Game {
     this.simTime += dt;
     this.raceClock += dt;
     this.speedBeforeStep = this.car.telemetry.speedKmh;
+    for (let i = 0; i < this.cars.length; i++) {
+      const v = this.cars[i].body.linvel();
+      const preV = this.preStepLin[i];
+      preV.x = v.x;
+      preV.y = v.y;
+      preV.z = v.z;
+      const a = this.cars[i].body.angvel();
+      const preA = this.preStepAng[i];
+      preA.x = a.x;
+      preA.y = a.y;
+      preA.z = a.z;
+    }
     for (const rival of this.rivals) {
       rival.car.preStep(dt, rival.ai.update(dt));
     }
     this.car.preStep(dt, input);
     this.world.step(this.eventQueue);
+    this.wallScrapeFlag.fill(false);
+    this.processContactEvents(dt);
+    this.applyWallScrapes(dt);
     this.car.postStep(dt, input);
     for (const rival of this.rivals) rival.car.postStep(dt, rival.ai.input);
-    this.processContactEvents(dt);
     this.finalizeContactBursts();
     this.updateProgress(dt);
     this.updateRecoveryCheck();
     this.checkRaceFinish();
+  }
+
+  /** Smorza l'effetto spigolo negli urti radenti: l'auto striscia e rallenta. */
+  private applyWallScrapes(dt: number): void {
+    for (let i = 0; i < this.cars.length; i++) {
+      if (!this.wallScrapeFlag[i]) continue;
+      const pre = this.preStepLin[i];
+      const result = evaluateWallScrape(pre.x, pre.z, this.wallScrapeNormalX[i], this.wallScrapeNormalZ[i], dt);
+      if (!result.scrape) continue;
+      const car = this.cars[i];
+      const currentVel = car.body.linvel();
+      car.body.setLinvel({ x: result.vx, y: currentVel.y, z: result.vz }, true);
+      const currentAng = car.body.angvel();
+      car.body.setAngvel(dampScrapeAngular(this.preStepAng[i], currentAng), true);
+    }
+  }
+
+  private markWallScrape(carIndex: number, point: THREE.Vector3): void {
+    const hint = carIndex === 0 ? this.progress.sampleIndex : this.rivals[carIndex - 1]?.ai.sampleIndex;
+    const near = this.track.nearest(point, hint, 28);
+    const lateral =
+      (point.x - near.sample.pos.x) * near.sample.right.x +
+      (point.z - near.sample.pos.z) * near.sample.right.z;
+    if (Math.abs(lateral) < 1) return;
+    const side = lateral > 0 ? 1 : -1;
+    this.wallScrapeFlag[carIndex] = true;
+    // Normale del muretto rivolta verso la pista.
+    this.wallScrapeNormalX[carIndex] = -side * near.sample.right.x;
+    this.wallScrapeNormalZ[carIndex] = -side * near.sample.right.z;
   }
 
   private render(): void {
@@ -1246,10 +1300,16 @@ export class Game {
         this.addBurstSample(otherEntry, "car", ownEntry.carIndex, point, impulse);
       } else if (ownEntry) {
         const surface = this.track.staticSurfaces.get(e.other);
-        if (surface && surface !== "road") this.addBurstSample(ownEntry, surface, -1, point, impulse);
+        if (surface && surface !== "road") {
+          this.addBurstSample(ownEntry, surface, -1, point, impulse);
+          if (surface === "wall") this.markWallScrape(ownEntry.carIndex, point);
+        }
       } else if (otherEntry) {
         const surface = this.track.staticSurfaces.get(e.own);
-        if (surface && surface !== "road") this.addBurstSample(otherEntry, surface, -1, point, impulse);
+        if (surface && surface !== "road") {
+          this.addBurstSample(otherEntry, surface, -1, point, impulse);
+          if (surface === "wall") this.markWallScrape(otherEntry.carIndex, point);
+        }
       }
     }
   }

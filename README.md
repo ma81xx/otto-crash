@@ -58,6 +58,7 @@ I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo ins
 - **Cronometraggio**: quattro checkpoint in ordine, giri cronometrati, miglior giro salvato in `localStorage`, settori, punteggio danni e integrità dell'auto.
 - **Incidenti**:
   - gli urti contro muri, piloni e altre auto vengono accumulati in "raffiche" di contatto e trasformati in delta-v equivalenti;
+  - gli urti radenti contro i muretti (sotto ~15°) non inchiodano l'auto: la fanno strisciare lungo il muretto con rallentamento progressivo e yaw stabile, continuando a generare scintille, rumore e danni;
   - la lamiera si ammacca in modo **permanente**: campo di spostamento locale con profilo `(1 - (d/R)²)²`, limite di schiacciamento per vertice, ricalcolo delle normali e graffi procedurali nello shader;
   - paraurti, cofano, parafanghi, portiere, fiancate, copertura motore, fari, fanali, specchietti e alettone possono staccarsi e diventare **corpi rigidi autonomi** (collider convesso della geometria deformata);
   - parabrezza, lunotto e vetri laterali si frantumano in **schegge fisiche** con collider, scia di detriti e suono sintetizzato;
@@ -97,6 +98,7 @@ src/game/
   fracture.ts              frammentazione griglie in schegge
   debris.ts                pool di detriti rigidi con limiti e scadenze
   effects.ts               particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, gomme
+  wall-scrape.ts           strisciamento e rallentamento progressivo contro i muretti
   audio.ts                 sintesi Web Audio
   camera.ts                inseguimento, orbita touch attorno all'auto, menu, regia slow-motion
   slowmo.ts                curva temporale del rallentatore
@@ -115,6 +117,7 @@ tests/car-performance.test.ts test unitari su prestazioni in base all'integrità
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
+tests/wall-scrape.test.ts   test unitari su strisciamento contro i muretti
 ```
 
 ## Note tecniche
