@@ -75,6 +75,8 @@ export const CAMERA_LOOK = {
   PITCH_SENSITIVITY: 0.005,
   MIN_PITCH: -0.28,
   MAX_PITCH: 0.55,
+  /** Attesa prima di iniziare il ritorno in inseguimento dopo il rilascio (secondi). */
+  RETURN_DELAY: 3.0,
   /** Velocità con cui la visuale torna in inseguimento al rilascio (più bassa = più lenta). */
   RETURN_RATE: 4.0,
 } as const;
@@ -82,6 +84,25 @@ export const CAMERA_LOOK = {
 export interface LookOffset {
   yaw: number;
   pitch: number;
+}
+
+export interface LookHoldStep {
+  /** Attesa residua prima che il ritorno possa iniziare. */
+  hold: number;
+  /** Quota del passo da usare per lo smorzamento del ritorno. */
+  dt: number;
+}
+
+/**
+ * Consuma l'attesa del ritorno della camera: durante i primi RETURN_DELAY secondi
+ * dopo il rilascio l'orbita resta ferma, poi il tempo residuo del passo alimenta
+ * lo smorzamento. Separare i due tempi rende il comportamento indipendente dal frame rate.
+ */
+export function advanceLookHold(holdRemaining: number, dt: number): LookHoldStep {
+  const hold = Math.max(0, holdRemaining);
+  const step = Math.max(0, dt);
+  if (step <= hold) return { hold: hold - step, dt: 0 };
+  return { hold: 0, dt: step - hold };
 }
 
 /** Applica un trascinamento (px) all'orbita libera attorno all'auto, con limiti. */
@@ -128,6 +149,7 @@ export class CameraDirector {
   private rng = mulberry32(4913);
   private lookYaw = 0;
   private lookPitch = 0;
+  private lookHold = 0;
   private lookDragging = false;
   private lookPivot = new THREE.Vector3();
   private lookRelPos = new THREE.Vector3();
@@ -166,19 +188,22 @@ export class CameraDirector {
   addLookDelta(dx: number, dy: number): void {
     if (this.cinemaActive || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
     this.lookDragging = true;
+    this.lookHold = CAMERA_LOOK.RETURN_DELAY;
     const next = dragLookOffset({ yaw: this.lookYaw, pitch: this.lookPitch }, dx, dy);
     this.lookYaw = next.yaw;
     this.lookPitch = next.pitch;
   }
 
-  /** Fine del trascinamento: la camera torna dolcemente dietro l'auto. */
+  /** Fine del trascinamento: la visuale resta libera per 3 s, poi torna dolcemente dietro l'auto. */
   endLookDrag(): void {
     this.lookDragging = false;
+    this.lookHold = CAMERA_LOOK.RETURN_DELAY;
   }
 
   private resetLook(): void {
     this.lookYaw = 0;
     this.lookPitch = 0;
+    this.lookHold = 0;
     this.lookDragging = false;
   }
 
@@ -328,8 +353,11 @@ export class CameraDirector {
 
   private updateLookRecenter(realDt: number): void {
     if (this.lookDragging) return;
-    this.lookYaw = recenterLookOffset(this.lookYaw, realDt);
-    this.lookPitch = recenterLookOffset(this.lookPitch, realDt);
+    const step = advanceLookHold(this.lookHold, realDt);
+    this.lookHold = step.hold;
+    if (step.dt <= 0) return;
+    this.lookYaw = recenterLookOffset(this.lookYaw, step.dt);
+    this.lookPitch = recenterLookOffset(this.lookPitch, step.dt);
   }
 
   /**

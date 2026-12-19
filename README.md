@@ -46,7 +46,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Avviare / riprendere | `Invio` | tocca il pulsante |
 | Nuova gara (a fine gara) | `Invio` o `NUOVA GARA` | tocca `NUOVA GARA` |
 
-I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo insieme; il freno a mano resta solo da tastiera (`Spazio`). Trascinando il dito in un'area libera dello schermo (non sui pulsanti) puoi ruotare la visuale attorno all'auto, anche mentre guidi con un altro dito; al rilascio la camera torna dolcemente in inseguimento. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
+I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo insieme; il freno a mano resta solo da tastiera (`Spazio`). Trascinando il dito in un'area libera dello schermo (non sui pulsanti) puoi ruotare la visuale attorno all'auto, anche mentre guidi con un altro dito; al rilascio la camera resta per 3 secondi sulla visuale scelta e poi torna dolcemente in inseguimento. Su Android il gioco è pensato per l'orizzontale: in verticale compare l'invito a ruotare il telefono e la sessione va in pausa. Per collaudare l'interfaccia touch da desktop aggiungi `?touch=1` all'URL (oppure `?touch=0` per disattivarla).
 
 ## Cosa c'è nel gioco
 
@@ -107,6 +107,7 @@ src/game/
   car-models.ts            catalogo modelli auto, nomi, descrizioni, vernici e preferenza (puro)
   car-model.ts             materiali, helper geometrici, modello originale e dispatcher delle carrozzerie
   car-variants.ts          specifiche e geometria procedurale delle sette carrozzerie aggiuntive
+  car-geometry.ts          helper geometrici riusati da motore, interni e sottoscocca
   deformation.ts           funzione pura di ammaccatura plastica
   fracture.ts              frammentazione griglie in schegge
   debris.ts                pool di detriti rigidi con limiti e scadenze

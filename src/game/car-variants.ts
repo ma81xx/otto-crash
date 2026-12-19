@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { clamp, clamp01, lerp, smoothstep } from "./math";
+import { pipeGeo, placeGeo, softBlob, torusGeo } from "./car-geometry";
 import type { CarModelId } from "./car-models";
 import type {
   CarVisual,
@@ -1615,13 +1616,12 @@ export function buildVariantCar(
     }
   }
 
-  // Motore
+  // Meccanica sotto la scocca, motore e abitacolo
+  addUnderbody(spec, kit, mats, addStatic);
   addEngine(spec, kit, mats, addStatic);
-
-  // Abitacolo: sedili, plancia, volante e, dove serve, volume scuro dietro i vetri
   addInterior(spec, kit, mats, addStatic);
 
-  // Dettagli specifici del modello, fari, fanali, specchietti e pezzo hero
+  // Finiture comuni, dettagli specifici del modello, fari, fanali, specchietti e pezzo hero
   addDetails(modelId, spec, kit, mats, parts, addStatic, v3);
 
   // Una mesh per materiale per tutta la scocca statica.
@@ -1672,7 +1672,163 @@ export function buildVariantCar(
   };
 }
 
+// ─────────────────────────── Riferimenti di ingombro ───────────────────────────
+
+/** Altezza del parabrezza (stessa formula della griglia vetro) in un punto z, x. */
+function windshieldYAt(spec: VariantSpec, z: number, x: number): number {
+  const zBase = spec.zCowl - 0.015;
+  const v = clamp01((zBase - z) / Math.max(0.05, zBase - spec.zRoofFront));
+  const hwBottom = hoodHalf(spec, spec.zCowl) + spec.windshield.widen;
+  const hwTop = roofHalf(spec, spec.zRoofFront);
+  const hw = Math.max(0.08, lerp(hwBottom, hwTop, v) - spec.windshield.pinch * Math.sin(Math.PI * v));
+  const uc = clamp(x / hw, -1, 1);
+  const yBottom = hoodSurfaceY(spec, spec.zCowl, uc) - 0.01;
+  const yTop = roofSurfaceY(spec, spec.zRoofFront, uc);
+  return lerp(yBottom, yTop, v) + spec.windshield.bulge * Math.sin(Math.PI * v) * (1 - uc * uc);
+}
+
+/**
+ * Quota interna del cielo dell'abitacolo (tetto, parabrezza o lunotto) nel punto x, z.
+ * Serve a fermare poggiatesta e schienali sotto la lamiera senza forarla.
+ */
+function cabinCeilingY(spec: VariantSpec, z: number, x: number): number {
+  if (z > spec.zRoofFront) return windshieldYAt(spec, Math.min(z, spec.zCowl - 0.015), x) - 0.018;
+  if (z < spec.zRoofRear) {
+    if (z >= spec.zRearGlassBase) {
+      const t = clamp01((spec.zRoofRear - z) / Math.max(0.05, spec.zRoofRear - spec.zRearGlassBase));
+      const cxRoof = clamp(x / Math.max(0.08, roofHalf(spec, spec.zRoofRear)), -0.95, 0.95);
+      const cxDeck = clamp(x / Math.max(0.08, deckHalf(spec, spec.zRearGlassBase)), -0.95, 0.95);
+      const yTop = roofSurfaceY(spec, spec.zRoofRear, cxRoof);
+      const yBottom = deckSurfaceY(spec, spec.zRearGlassBase, cxDeck);
+      return lerp(yTop, yBottom, t) - spec.rearGlass.bulge * Math.sin(Math.PI * t) - 0.018;
+    }
+    const zDeck = Math.max(z, spec.zRearDeckEnd);
+    const cx = clamp(x / Math.max(0.08, deckHalf(spec, zDeck)), -0.95, 0.95);
+    return deckSurfaceY(spec, zDeck, cx) - 0.02;
+  }
+  const cx = clamp(x / Math.max(0.08, roofHalf(spec, z)), -0.95, 0.95);
+  return roofSurfaceY(spec, z, cx) - 0.02;
+}
+
 // ─────────────────────────── Motore, abitacolo, ruote ───────────────────────────
+
+/** Motore anteriore: monoblocco, coppia di teste, aspirazione, scarichi, accessori e vano. */
+function addFrontEngine(
+  spec: VariantSpec,
+  kit: VariantKit,
+  mats: VariantMaterials,
+  addStatic: (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow?: boolean) => void,
+): void {
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const bayLen = spec.zFenderEnd - spec.zCowl;
+  const zE = lerp(spec.zCowl, spec.zFenderEnd, 0.48);
+  const halfHood = hoodHalf(spec, zE);
+  const W = clamp(halfHood * 2 * 0.58, 0.5, 0.7);
+  const L = clamp(bayLen * 0.42, 0.46, 0.66);
+  // Il tetto del vano è dato dal punto più basso del cofano sopra il motore.
+  const top = Math.min(hoodSurfaceY(spec, zE, 0), hoodSurfaceY(spec, zE, clamp((W * 0.5) / halfHood, 0, 0.9))) - 0.03;
+
+  // Basamento, coppa dell'olio e coperchio valvole colorato.
+  addStatic(kit.box(W * 0.7, 0.2, L, 0, top - 0.31, zE), mats.darkMetal, false);
+  addStatic(kit.box(W * 0.54, 0.07, L * 0.78, 0, top - 0.395, zE), mats.darkMetal, false);
+  addStatic(kit.box(W * 0.84, 0.055, L * 0.88, 0, top - 0.057, zE), mats.engineAccent, false);
+  // Collettore d'aspirazione: due condotti e corpo farfallato.
+  addStatic(kit.box(0.15, 0.06, L * 0.72, -W * 0.35, top - 0.1, zE), mats.metal, false);
+  for (const off of [-0.24, 0.24]) {
+    addStatic(kit.cylinder(0.028, 0.028, 0.16, 6, -W * 0.25, top - 0.125, zE + off * L, 0, 0, 0.95), mats.metal, false);
+  }
+  addStatic(kit.cylinder(0.034, 0.034, 0.085, 6, -W * 0.35, top - 0.1, zE + L * 0.38, Math.PI / 2, 0, 0), mats.darkMetal, false);
+  // Collettori di scarico laterali.
+  for (const off of [-0.24, 0.24]) {
+    addStatic(pipeGeo(v3(W * 0.36, top - 0.11, zE + off * L), v3(W * 0.47, top - 0.25, zE + off * L - 0.05), 0.022), mats.metal, false);
+  }
+  addStatic(kit.cylinder(0.03, 0.03, 0.026, 6, -W * 0.3, top - 0.026, zE + L * 0.25, 0, 0, 0), mats.engineAccent, false);
+
+  // Pulegge anteriori.
+  const zAcc = zE + L * 0.5 + 0.035;
+  addStatic(kit.cylinder(0.062, 0.062, 0.035, 8, 0, top - 0.28, zAcc, Math.PI / 2, 0, 0), mats.metal, false);
+  addStatic(kit.cylinder(0.044, 0.044, 0.03, 6, -W * 0.25, top - 0.19, zAcc, Math.PI / 2, 0, 0), mats.darkMetal, false);
+
+  // Cassa filtro e batteria ai lati del vano.
+  const zBox = spec.zCowl + 0.23;
+  addStatic(kit.box(W * 0.44, 0.1, 0.25, -W * 0.3, top - 0.085, zBox), mats.carbon);
+  addStatic(
+    pipeGeo(v3(-W * 0.25, top - 0.095, zBox + 0.08), v3(-W * 0.25, top - 0.11, zE - L * 0.28), 0.034),
+    mats.darkMetal,
+    false,
+  );
+  addStatic(kit.box(0.18, 0.115, 0.24, W * 0.3, top - 0.09, zBox), mats.carbon);
+
+  // Torrette sospensioni, longheroni e paratia antincendio.
+  for (const side of [-1, 1]) {
+    addStatic(kit.cylinder(0.095, 0.1, 0.15, 6, side * W * 0.68, top - 0.105, zE + 0.14), mats.darkMetal, false);
+    addStatic(kit.box(0.05, 0.06, bayLen * 0.86, side * W * 0.62, top - 0.35, zE), mats.darkMetal, false);
+  }
+  addStatic(kit.box(W * 1.05, 0.26, 0.035, 0, top - 0.2, spec.zCowl + 0.015), mats.darkMetal, false);
+
+  // Radiatore e ventola dietro la griglia.
+  const zRad = spec.zNose - 0.16;
+  const yRad = Math.max(spec.frontBottomY + 0.15, top - 0.28);
+  addStatic(kit.box(W * 1.12, 0.22, 0.05, 0, yRad, zRad), mats.darkMetal, false);
+  addStatic(torusGeo(0.09, 0.016, 0, yRad, zRad - 0.04), mats.darkMetal, false);
+  addStatic(kit.cylinder(0.035, 0.035, 0.03, 6, 0, yRad, zRad - 0.06, Math.PI / 2, 0, 0), mats.metal, false);
+  addStatic(kit.box(0.022, 0.165, 0.012, 0, yRad, zRad - 0.052), mats.carbon);
+  addStatic(placeGeo(new THREE.BoxGeometry(0.022, 0.165, 0.012), 0, yRad, zRad - 0.052, 0, 0, Math.PI / 2), mats.carbon);
+  addStatic(
+    pipeGeo(v3(-W * 0.2, yRad + 0.095, zRad - 0.03), v3(-W * 0.2, top - 0.1, zE + L * 0.36), 0.02),
+    mats.darkMetal,
+    false,
+  );
+  addStatic(kit.cylinder(0.028, 0.028, 0.026, 6, W * 0.24, yRad + 0.122, zRad), mats.engineAccent, false);
+}
+
+/** Motore posteriore o centrale: teste contrapposte, plenum centrale, scarichi e ventola. */
+function addRearEngine(
+  spec: VariantSpec,
+  kit: VariantKit,
+  mats: VariantMaterials,
+  addStatic: (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow?: boolean) => void,
+): void {
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const bayLen = spec.zRearGlassBase - spec.zRearDeckEnd;
+  const zE = lerp(spec.zRearDeckEnd, spec.zRearGlassBase, 0.5);
+  const halfDeck = deckHalf(spec, zE);
+  const W = clamp(halfDeck * 2 * 0.55, 0.52, 0.7);
+  const L = clamp(bayLen * 0.76, 0.34, 0.62);
+  const top = Math.min(deckSurfaceY(spec, zE, 0), deckSurfaceY(spec, zE, clamp((W * 0.5) / halfDeck, 0, 0.9))) - 0.03;
+
+  addStatic(kit.box(W * 0.66, 0.17, L * 0.9, 0, top - 0.28, zE), mats.darkMetal, false);
+  addStatic(kit.box(W * 0.5, 0.06, L * 0.7, 0, top - 0.375, zE), mats.darkMetal, false);
+  for (const side of [-1, 1]) {
+    addStatic(kit.box(W * 0.3, 0.055, L * 0.86, side * W * 0.25, top - 0.057, zE), mats.engineAccent, false);
+  }
+  // Plenum centrale e un condotto per lato verso le teste.
+  addStatic(kit.box(0.18, 0.065, L * 0.72, 0, top - 0.047, zE), mats.metal, false);
+  for (const side of [-1, 1]) {
+    addStatic(kit.cylinder(0.026, 0.026, 0.11, 6, side * W * 0.11, top - 0.095, zE, 0, 0, side * -1.15), mats.metal, false);
+    addStatic(kit.box(0.04, 0.026, 0.14, side * W * 0.25, top - 0.022, zE), mats.darkMetal, false);
+  }
+  addStatic(kit.cylinder(0.028, 0.028, 0.024, 6, -W * 0.31, top - 0.026, zE + L * 0.28, 0, 0, 0), mats.engineAccent, false);
+
+  // Scarichi laterali che scendono verso il sotto-scocca.
+  for (const side of [-1, 1]) {
+    addStatic(pipeGeo(v3(side * W * 0.36, top - 0.11, zE), v3(side * W * 0.46, top - 0.24, zE - 0.05), 0.022), mats.metal, false);
+  }
+
+  // Ventola di raffreddamento sul fronte del vano (lato abitacolo).
+  const zFan = Math.min(zE + L * 0.5 + 0.025, spec.zRearGlassBase - 0.02);
+  const yFan = top - 0.17;
+  addStatic(torusGeo(0.085, 0.015, 0, yFan, zFan), mats.darkMetal, false);
+  addStatic(kit.cylinder(0.035, 0.035, 0.03, 6, 0, yFan, zFan + 0.025, Math.PI / 2, 0, 0), mats.metal, false);
+  addStatic(kit.box(0.02, 0.15, 0.011, 0, yFan, zFan + 0.012), mats.carbon);
+  addStatic(placeGeo(new THREE.BoxGeometry(0.02, 0.15, 0.011), 0, yFan, zFan + 0.012, 0, 0, Math.PI / 2), mats.carbon);
+
+  // Torrette e longheroni del vano motore.
+  for (const side of [-1, 1]) {
+    addStatic(kit.cylinder(0.085, 0.09, 0.15, 6, side * W * 0.59, top - 0.095, zE + 0.04), mats.darkMetal, false);
+    addStatic(kit.box(0.05, 0.06, bayLen * 0.86, side * W * 0.58, top - 0.34, zE), mats.darkMetal, false);
+  }
+}
 
 function addEngine(
   spec: VariantSpec,
@@ -1680,31 +1836,11 @@ function addEngine(
   mats: VariantMaterials,
   addStatic: (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow?: boolean) => void,
 ): void {
-  if (spec.engine === "front") {
-    const z = lerp(spec.zCowl, spec.zFenderEnd, 0.46);
-    const y = hoodCY(spec, z) - 0.19;
-    const wide = spec.sideRound < 0.3 || spec.zCowl > 0.9;
-    addStatic(kit.box(wide ? 0.78 : 0.62, 0.24, 0.66, 0, y, z), mats.darkMetal, false);
-    addStatic(kit.box(wide ? 0.46 : 0.34, 0.055, 0.58, 0, y + 0.15, z), mats.engineAccent, false);
-    addStatic(kit.box(wide ? 0.58 : 0.48, 0.05, 0.4, 0, y + 0.2, z - 0.02), mats.metal, false);
-    for (const x of [-0.24, -0.08, 0.08, 0.24]) {
-      addStatic(kit.cylinder(0.03, 0.03, 0.16, 8, x, y + 0.22, z + 0.2, 0.5, 0, 0), mats.metal, false);
-    }
-    addStatic(kit.box(1.0, 0.28, 0.08, 0, y, spec.zFenderEnd - 0.2, 0.12, 0, 0), mats.darkMetal, false);
-    return;
-  }
-  const z = lerp(spec.zRearDeckEnd, spec.zRearGlassBase, 0.5);
-  const y = deckCY(spec, z) - 0.14;
-  addStatic(kit.box(0.7, 0.16, 0.78, 0, y, z), mats.darkMetal, false);
-  addStatic(kit.box(0.17, 0.06, 0.6, -0.27, y + 0.1, z), mats.engineAccent, false);
-  addStatic(kit.box(0.17, 0.06, 0.6, 0.27, y + 0.1, z), mats.engineAccent, false);
-  addStatic(kit.box(0.36, 0.075, 0.48, 0, y + 0.135, z), mats.metal, false);
-  for (const x of [-0.14, 0, 0.14]) {
-    addStatic(kit.cylinder(0.032, 0.032, 0.16, 8, x, y + 0.2, z - 0.18, 0.45, 0, 0), mats.metal, false);
-  }
-  addStatic(kit.box(0.92, 0.3, 0.09, 0, y + 0.02, spec.zFenderEnd - 0.38, 0.18, 0, 0), mats.darkMetal, false);
+  if (spec.engine === "front") addFrontEngine(spec, kit, mats, addStatic);
+  else addRearEngine(spec, kit, mats, addStatic);
 }
 
+/** Sedili sportivi, plancia, strumentazione, console, volante e pannelli portiera. */
 function addInterior(
   spec: VariantSpec,
   kit: VariantKit,
@@ -1712,57 +1848,287 @@ function addInterior(
   addStatic: (geo: THREE.BufferGeometry, mat: THREE.Material, castShadow?: boolean) => void,
 ): void {
   const zDash = spec.zCowl - 0.22;
-  const dashY = shoulderY(spec, zDash) + 0.01;
-  const halfDash = Math.min(0.7, sideTopX(spec, zDash) - 0.12);
-  addStatic(kit.box(halfDash * 2, 0.12, 0.26, 0, dashY, zDash), mats.interior, false);
-
+  // La sommità della plancia resta sotto il parabrezza anche sulle coupé basse.
+  const dashTop = Math.min(shoulderY(spec, zDash) + 0.012, windshieldYAt(spec, zDash, 0) - 0.085);
+  const halfDash = Math.max(0.42, Math.min(0.72, sideTopX(spec, zDash) - 0.12));
   const zSeat = clamp(spec.zDoorRear + 0.14, spec.zRoofRear + 0.3, spec.zCowl - 0.5);
   const seatShoulder = shoulderY(spec, zSeat);
-  const cabinH = clamp(roofEdgeY(spec, clamp(zSeat, spec.zRoofRear, spec.zRoofFront)) - seatShoulder, 0.2, 0.5);
-  const backH = cabinH * 0.76;
-  const seatX = Math.min(0.36, sideTopX(spec, zSeat) * 0.38);
-  const seatTop = seatShoulder + backH * 0.9;
+  const seatX = Math.min(0.36, sideTopX(spec, zSeat) * 0.39);
+  const seatW = Math.min(0.44, seatX * 1.28);
+  const cushionCenterY = seatShoulder - 0.127;
+  const backBottom = seatShoulder - 0.155;
+  const floorTop = seatShoulder - 0.195;
+
+  // Pavimento abitativo.
+  const floorFront = zDash + 0.02;
+  const floorRear = spec.rearSeats ? zSeat - 1.0 : zSeat - 0.52;
+  const floorHalf = Math.max(0.38, Math.min(0.72, sideTopX(spec, 0) - 0.13));
+  addStatic(kit.box(floorHalf * 2, 0.035, floorFront - floorRear, 0, floorTop - 0.0175, (floorFront + floorRear) / 2), mats.interior, false);
+
+  // Plancia, fascia in metallo e bocchette.
+  addStatic(kit.box(halfDash * 2, 0.105, 0.2, 0, dashTop - 0.05, zDash), mats.interior, false);
+  addStatic(kit.box(halfDash * 2 - 0.08, 0.05, 0.16, 0, dashTop + 0.01, zDash + 0.02), mats.interior, false);
+  addStatic(kit.box(halfDash * 2 - 0.08, 0.016, 0.012, 0, dashTop - 0.02, zDash - 0.104), mats.metal, false);
   for (const side of [-1, 1]) {
-    addStatic(kit.box(0.4, 0.1, 0.5, side * seatX, seatShoulder - 0.13, zSeat + 0.2), mats.interior, false);
-    addStatic(kit.box(0.4, backH, 0.12, side * seatX, seatShoulder + backH * 0.3, zSeat, -0.2, 0, 0), mats.seatMat, false);
-    addStatic(kit.box(0.24, 0.09, 0.11, side * seatX, seatTop, zSeat - 0.08, -0.2, 0, 0), mats.seatMat, false);
+    addStatic(kit.box(0.075, 0.032, 0.02, side * (halfDash - 0.15), dashTop - 0.006, zDash - 0.1), mats.darkMetal, false);
   }
+
+  // Strumentazione davanti al guidatore: palpebra, due quadranti e aghi.
+  addStatic(kit.box(0.36, 0.09, 0.16, -seatX, dashTop + 0.035, zDash + 0.004), mats.interior, false);
+  for (const dx of [-0.055, 0.055]) {
+    const gx = -seatX + dx;
+    addStatic(kit.cylinder(0.052, 0.052, 0.014, 6, gx, dashTop + 0.02, zDash - 0.092, Math.PI / 2, 0, 0), mats.metal, false);
+    addStatic(kit.box(0.006, 0.034, 0.006, gx, dashTop + 0.028, zDash - 0.107, 0, 0, dx > 0 ? -0.6 : 0.5), mats.engineAccent, false);
+  }
+
+  // Consolle centrale con schermo e prese d'aria.
+  addStatic(kit.box(0.24, 0.15, 0.1, 0, dashTop - 0.04, zDash - 0.1), mats.interior, false);
+  addStatic(kit.box(0.19, 0.088, 0.012, 0, dashTop + 0.008, zDash - 0.151), mats.metal, false);
+  addStatic(kit.box(0.165, 0.067, 0.014, 0, dashTop + 0.008, zDash - 0.157), mats.carbon);
+  for (const dx of [-0.07, 0.07]) {
+    addStatic(kit.box(0.055, 0.032, 0.014, dx, dashTop - 0.06, zDash - 0.153), mats.darkMetal, false);
+  }
+
+  // Volante a tre razze e piantone.
+  const wheelZ = zDash - 0.145;
+  const wheelY = Math.max(dashTop - 0.015, seatShoulder - 0.005);
+  const wheelR = 0.1;
+  const tilt = -0.38;
+  addStatic(placeGeo(new THREE.TorusGeometry(wheelR, 0.018, 4, 12), -seatX, wheelY, wheelZ, tilt), mats.interior, false);
+  for (const ang of [0, Math.PI, -Math.PI / 2]) {
+    const spoke = new THREE.BoxGeometry(0.028, wheelR * 0.9, 0.02);
+    placeGeo(spoke, 0, wheelR * 0.5, 0, 0, 0, ang - Math.PI / 2);
+    placeGeo(spoke, -seatX, wheelY, wheelZ, tilt);
+    addStatic(spoke, mats.darkMetal, false);
+  }
+  addStatic(placeGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.036, 6), -seatX, wheelY, wheelZ, Math.PI / 2 + tilt), mats.darkMetal, false);
+  addStatic(
+    pipeGeo(new THREE.Vector3(-seatX, wheelY, wheelZ + 0.015), new THREE.Vector3(-seatX, dashTop - 0.022, zDash + 0.02), 0.024),
+    mats.darkMetal,
+    false,
+  );
+
+  // Tunnel e consolle tra i sedili.
+  const consoleFront = zDash - 0.105;
+  const consoleRear = zSeat + 0.12;
+  const consoleLen = Math.max(0.4, consoleFront - consoleRear);
+  const consoleZ = (consoleFront + consoleRear) / 2;
+  const consoleBodyTop = seatShoulder - 0.085;
+  const consoleH = Math.max(0.07, consoleBodyTop - floorTop);
+  addStatic(kit.box(0.19, consoleH, consoleLen, 0, floorTop + consoleH / 2, consoleZ), mats.interior, false);
+  addStatic(kit.box(0.035, 0.01, consoleLen * 0.82, 0, consoleBodyTop + 0.003, consoleZ), mats.metal, false);
+  const armLen = Math.min(0.36, consoleLen * 0.46);
+  const armZ = lerp(consoleRear, consoleFront, 0.34);
+  addStatic(kit.box(0.19, 0.05, armLen, 0, seatShoulder - 0.06, armZ), mats.interior, false);
+  const zShift = consoleFront - Math.min(0.26, consoleLen * 0.45);
+  addStatic(kit.box(0.1, 0.03, 0.16, 0, consoleBodyTop + 0.012, zShift), mats.darkMetal, false);
+  addStatic(kit.cylinder(0.022, 0.022, 0.07, 5, 0, consoleBodyTop + 0.05, zShift, -0.18, 0, 0), mats.metal, false);
+  addStatic(kit.box(0.06, 0.055, 0.06, 0, consoleBodyTop + 0.105, zShift - 0.012), mats.interior, false);
+
+  // Pannelli interni delle portiere: rivestimento, inserto e bracciolo.
+  const zCard = lerp(spec.zDoorRear, spec.zCowl, 0.48);
+  const cardRear = spec.zDoorRear + 0.04;
+  const cardFront = spec.zCowl - 0.06;
+  const cardLen = Math.max(0.5, cardFront - cardRear);
+  // Il pannello resta dentro la sagoma anche all'altezza della spalla portiera.
+  const xCardBase = Math.min(sideSurfaceX(spec, zCard, 0.55) - 0.01, sideTopX(spec, zCard) - 0.005);
+  for (const side of [-1, 1]) {
+    const cardBottom = floorTop + 0.02;
+    const cardTopY = shoulderY(spec, zCard) - 0.005;
+    const cardH = cardTopY - cardBottom;
+    if (cardH < 0.08) continue;
+    addStatic(kit.box(0.035, cardH, cardLen, side * (xCardBase - 0.06), cardBottom + cardH / 2, (cardRear + cardFront) / 2), mats.interior, false);
+    addStatic(kit.box(0.012, cardH * 0.46, cardLen * 0.56, side * (xCardBase - 0.083), cardBottom + cardH * 0.62, zCard), mats.seatMat, false);
+    const armZ2 = clamp(zSeat + 0.1, cardRear + 0.16, cardFront - 0.16);
+    addStatic(kit.box(0.075, 0.04, 0.46, side * (xCardBase - 0.098), cardBottom + cardH * 0.55, armZ2), mats.seatMat, false);
+  }
+
+  // Sedili anteriori: telaio, cuscino, schienale e poggiatesta.
+  const roofTop = cabinCeilingY(spec, zSeat - 0.07, seatX);
+  const backH = clamp(roofTop - backBottom - 0.058, 0.22, 0.56);
+  const recline = -0.21;
+  const zCush = zSeat + 0.19;
+  for (const side of [-1, 1]) {
+    const sx = side * seatX;
+    addStatic(kit.box(seatW * 0.82, 0.04, 0.44, sx, floorTop + 0.052, zCush), mats.darkMetal, false);
+    addStatic(softBlob(seatW * 0.4, 0.045, 0.21, sx, cushionCenterY, zCush), mats.seatMat, false);
+    const backParts: { geo: THREE.BufferGeometry; mat: THREE.Material }[] = [
+      { geo: softBlob(seatW * 0.41, backH * 0.52, 0.065, 0, backH * 0.49, 0.015), mat: mats.seatMat },
+      { geo: kit.box(seatW * 0.36, 0.11, 0.085, 0, backH - 0.005, 0.012), mat: mats.seatMat },
+      { geo: kit.box(seatW * 0.74, backH * 0.82, 0.035, 0, backH * 0.46, -0.052), mat: mats.darkMetal },
+    ];
+    for (const part of backParts) {
+      placeGeo(part.geo, sx, backBottom, zSeat + 0.01, recline);
+      addStatic(part.geo, part.mat, false);
+    }
+  }
+
+  // Divanetto posteriore semplificato.
   if (spec.rearSeats) {
     const zRear = zSeat - 0.72;
     const rearShoulder = shoulderY(spec, zRear);
-    const benchH = clamp(roofEdgeY(spec, clamp(zRear, spec.zRoofRear, spec.zRoofFront)) - rearShoulder, 0.2, 0.5) * 0.5;
-    addStatic(kit.box(Math.min(1.35, sideTopX(spec, zRear) * 1.5), benchH, 0.14, 0, rearShoulder + benchH * 0.35, zRear, -0.18, 0, 0), mats.seatMat, false);
-    addStatic(kit.box(Math.min(1.35, sideTopX(spec, zRear) * 1.5), 0.11, 0.46, 0, rearShoulder - 0.1, zRear + 0.22), mats.interior, false);
+    const rearFloor = rearShoulder - 0.21;
+    const benchW = Math.min(1.12, sideTopX(spec, zRear) * 1.62);
+    const rearCushTop = rearShoulder - 0.1;
+    const rearCushY = rearCushTop - 0.045;
+    const zBench = zRear + 0.19;
+    addStatic(kit.box(benchW, 0.085, 0.5, 0, rearFloor + 0.042, zBench), mats.darkMetal, false);
+    addStatic(softBlob(benchW * 0.46, 0.05, 0.22, 0, rearCushY, zBench), mats.seatMat, false);
+    const rearCeil = cabinCeilingY(spec, zRear - 0.05, benchW * 0.24);
+    const rearBackBottom = rearCushTop - 0.02;
+    const rearH = clamp(rearCeil - rearBackBottom - 0.058, 0.16, 0.42);
+    const back = softBlob(benchW * 0.46, rearH * 0.5, 0.065, 0, rearH * 0.5, 0.01);
+    placeGeo(back, 0, rearBackBottom, zRear, -0.17);
+    addStatic(back, mats.seatMat, false);
+    for (const side of [-1, 1]) {
+      addStatic(kit.box(0.2, 0.08, 0.07, side * benchW * 0.24, rearBackBottom + rearH + 0.02, zRear + 0.02), mats.seatMat, false);
+    }
   }
 
-  // Volante
-  const wheelZ = zDash + 0.16;
-  const wheelY = dashY + 0.06;
-  const steering = new THREE.TorusGeometry(0.11, 0.018, 8, 22);
-  steering.rotateX(-0.38);
-  steering.translate(-seatX, wheelY, wheelZ);
-  addStatic(steering, mats.interior, false);
-  addStatic(kit.box(0.03, 0.03, 0.15, -seatX, wheelY - 0.02, wheelZ + 0.08, -0.38, 0, 0), mats.interior, false);
-
+  // Piano di carico: chiude la vista verso l'asfalto dal lunotto.
   if (spec.cabinFill) {
-    // Su berline, utilitarie e SUV il volume scuro copre anche il vano posteriore:
-    // così dal lunotto non si vede il fondo della pista attraverso l'abitacolo.
-    const sg = spec.sideGlass;
-    const boxy = spec.sideRound < 0.5;
-    const z0 = boxy
-      ? clamp(Math.min(sg.bottomZ0 - 0.08, spec.zRearGlassBase + 0.04), spec.zRoofRear - 0.05, spec.zRoofFront - 0.4)
-      : clamp(sg.topZ0 + 0.22, spec.zRoofRear + 0.15, spec.zRoofFront - 0.3);
-    const z1 = clamp(sg.topZ1 - 0.16, spec.zRoofRear + 0.3, spec.zRoofFront - 0.12);
-    if (z1 - z0 > 0.25) {
-      const zc = (z0 + z1) / 2;
-      const top = Math.min(roofEdgeY(spec, clamp(z0, spec.zRoofRear, spec.zRoofFront)), roofEdgeY(spec, clamp(z1, spec.zRoofRear, spec.zRoofFront)), roofEdgeY(spec, clamp(zc, spec.zRoofRear, spec.zRoofFront))) - 0.035;
-      const bottom = shoulderY(spec, zc) + 0.01;
-      const h = top - bottom;
-      if (h > 0.05) {
-        const xw = Math.min(roofHalf(spec, clamp(zc, spec.zRoofRear, spec.zRoofFront)), sideTopX(spec, zc)) - 0.07;
-        addStatic(kit.box(xw * 2, h, z1 - z0, 0, bottom + h / 2, zc), mats.interior, false);
+    const cargoRear = spec.zRearGlassBase + 0.07;
+    const cargoFront = (spec.rearSeats ? zSeat - 0.72 : zSeat) - 0.08;
+    if (cargoFront - cargoRear > 0.06) {
+      const zc = (cargoRear + cargoFront) / 2;
+      const cargoY = shoulderY(spec, zc) - 0.13;
+      const cargoHalf = Math.min(0.72, sideTopX(spec, zc) - 0.14);
+      addStatic(kit.box(cargoHalf * 2, 0.04, cargoFront - cargoRear, 0, cargoY, zc), mats.interior, false);
+    }
+  }
+}
+
+// ─────────────────────────── Sotto-scocca e finiture ───────────────────────────
+
+/** Pianale, longheroni, trasmissione, sospensioni, scarichi e serbatoio sotto la scocca. */
+function addUnderbody(
+  spec: VariantSpec,
+  kit: VariantKit,
+  mats: VariantMaterials,
+  addStatic: AddStatic,
+): void {
+  const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  const zMid = (spec.zFenderEnd + spec.zRearDeckEnd) / 2;
+  const length = spec.zFenderEnd - spec.zRearDeckEnd;
+  const pipeY = spec.bottomY - 0.008;
+  const zAxleF = 1.34;
+  const zAxleR = -1.3;
+  const e = spec.engine === "front" ? lerp(spec.zCowl, spec.zFenderEnd, 0.48) : lerp(spec.zRearDeckEnd, spec.zRearGlassBase, 0.5);
+
+  // Pianale e longheroni.
+  addStatic(kit.box(Math.min(1.42, bodyHW(spec, zMid) * 1.55), 0.035, length - 0.3, 0, spec.bottomY + 0.02, zMid), mats.darkMetal, false);
+  for (const side of [-1, 1]) {
+    addStatic(kit.box(0.055, 0.045, length - 0.25, side * 0.36, spec.bottomY + 0.005, zMid), mats.darkMetal, false);
+  }
+
+  // Serbatoio carburante sotto la zona posteriore dell'abitacolo.
+  const zTank = clamp(spec.zDoorRear - 0.18, spec.zRearDeckEnd + 0.55, spec.zCowl - 0.4);
+  addStatic(kit.box(Math.min(0.82, bodyHW(spec, zTank) * 0.9), 0.11, 0.42, 0, spec.bottomY + 0.035, zTank), mats.tubMat);
+
+  // Trasmissione: albero, differenziale, semiassi e bracci essenziali.
+  addStatic(pipeGeo(v3(0, spec.bottomY - 0.012, 0.3), v3(0, pipeY + 0.035, zAxleR), 0.032), mats.metal, false);
+  addStatic(softBlob(0.11, 0.1, 0.13, 0, pipeY + 0.04, zAxleR, 0, 0, 0, 6, 4), mats.darkMetal, false);
+  for (const side of [-1, 1]) {
+    addStatic(pipeGeo(v3(side * 0.08, pipeY + 0.04, zAxleR), v3(side * 0.72, pipeY + 0.04, zAxleR), 0.026), mats.darkMetal, false);
+    addStatic(pipeGeo(v3(side * 0.38, pipeY + 0.01, zAxleF + 0.2), v3(side * 0.72, pipeY + 0.01, zAxleF), 0.024), mats.darkMetal, false);
+    addStatic(pipeGeo(v3(side * 0.38, pipeY + 0.01, zAxleR - 0.22), v3(side * 0.72, pipeY + 0.01, zAxleR), 0.024), mats.darkMetal, false);
+  }
+
+  // Scarichi: dai collettori alle marmitte e ai terminali.
+  const zMuffler = spec.zRearDeckEnd + 0.2;
+  for (const side of [-1, 1]) {
+    addStatic(kit.box(0.24, 0.085, 0.32, side * 0.29, pipeY + 0.005, zMuffler), mats.darkMetal, false);
+    if (spec.engine === "front") {
+      addStatic(pipeGeo(v3(side * 0.25, spec.bottomY + 0.02, e - 0.24), v3(side * 0.29, pipeY + 0.03, zMuffler + 0.18), 0.028), mats.metal, false);
+    } else {
+      addStatic(pipeGeo(v3(side * 0.3, spec.bottomY + 0.02, e - 0.04), v3(side * 0.29, pipeY + 0.03, zMuffler + 0.18), 0.028), mats.metal, false);
+    }
+    addStatic(pipeGeo(v3(side * 0.29, pipeY + 0.005, zMuffler - 0.16), v3(side * 0.4, pipeY, spec.zTail + 0.05), 0.026), mats.metal, false);
+  }
+}
+
+/** Finiture esterne comuni: tergicristalli, cornici vetri, maniglie, tappo serbatoio e pinna. */
+function addExteriorTrim(
+  modelId: Exclude<CarModelId, "originale">,
+  spec: VariantSpec,
+  kit: VariantKit,
+  mats: VariantMaterials,
+  addStatic: AddStatic,
+  v3: (x: number, y: number, z: number) => THREE.Vector3,
+): void {
+  const sg = spec.sideGlass;
+
+  // Tergicristalli a riposo sul parabrezza.
+  for (const side of [-1, 1] as const) {
+    const x0 = side * 0.37;
+    const x1 = side * 0.06;
+    const z0 = spec.zCowl - 0.035;
+    const z1 = spec.zCowl - 0.16;
+    addStatic(
+      kit.beam(
+        v3(x0, windshieldYAt(spec, z0, x0) + 0.012, z0),
+        v3(x1, windshieldYAt(spec, z1, x1) + 0.012, z1),
+        0.022,
+        0.016,
+      ),
+      mats.darkMetal,
+      false,
+    );
+  }
+
+  // Cornice inferiore dei finestrini laterali (battuta in gomma/nero).
+  for (const side of [-1, 1] as const) {
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 2; k++) {
+      const za = lerp(sg.bottomZ0, sg.bottomZ1, k / 2);
+      const zb = lerp(sg.bottomZ0, sg.bottomZ1, (k + 1) / 2);
+      parts.push(
+        kit.beam(
+          v3(side * (sideTopX(spec, za) + sg.bottomInset + 0.006), shoulderY(spec, za) + 0.008, za),
+          v3(side * (sideTopX(spec, zb) + sg.bottomInset + 0.006), shoulderY(spec, zb) + 0.008, zb),
+          0.028,
+          0.022,
+        ),
+      );
+    }
+    addStatic(kit.merge(parts), mats.carbon, true);
+  }
+
+  // Maniglie porta (la GELÄNDE ha già le sue staffe metalliche).
+  if (modelId !== "gclass") {
+    const handleZ: number[] = [];
+    if (sg.pillars.length === 0) {
+      handleZ.push(lerp(sg.bottomZ1, sg.bottomZ0, 0.23));
+    } else {
+      const bPillar = sg.pillars[sg.pillars.length - 1];
+      handleZ.push(bPillar + 0.14);
+      handleZ.push(sg.pillars.length > 1 ? sg.pillars[0] + 0.14 : sg.bottomZ0 + 0.18);
+    }
+    for (const side of [-1, 1] as const) {
+      for (const hz of handleZ) {
+        const hy = shoulderY(spec, hz) - 0.105;
+        const u = clamp01((hy - spec.bottomY) / Math.max(0.08, shoulderY(spec, hz) - spec.bottomY));
+        const hx = sideSurfaceX(spec, hz, u) + 0.014;
+        addStatic(kit.box(0.028, 0.034, 0.14, side * hx, hy, hz), mats.carbon);
       }
     }
+  }
+
+  // Tappo del serbatoio sul fianco posteriore destro.
+  if (modelId !== "gclass") {
+    const zFuel = Math.max(spec.zRearGlassBase - 0.5, spec.zRearDeckEnd + 0.28);
+    const yFuel = shoulderY(spec, zFuel) - 0.12;
+    const u = clamp01((yFuel - spec.bottomY) / Math.max(0.08, shoulderY(spec, zFuel) - spec.bottomY));
+    const xFuel = sideSurfaceX(spec, zFuel, u) + 0.008;
+    addStatic(kit.cylinder(0.052, 0.052, 0.012, 6, xFuel, yFuel, zFuel, 0, 0, Math.PI / 2), mats.metal, false);
+  }
+
+  // Pinna antenna sul tetto (la GT3 ha già la sua pinna).
+  if (modelId !== "gt3") {
+    const zFin = spec.zRoofRear + Math.min(0.2, (spec.zRoofFront - spec.zRoofRear) * 0.28);
+    const cx = 0;
+    const yFin = roofSurfaceY(spec, zFin, cx) + 0.028;
+    addStatic(softBlob(0.032, 0.042, 0.085, 0, yFin, zFin, -0.25, 0, 0, 6, 4), mats.carbon);
   }
 }
 
@@ -1872,6 +2238,7 @@ function addDetails(
   v3: (x: number, y: number, z: number) => THREE.Vector3,
 ): void {
   addMirrors(spec, kit, mats, parts);
+  addExteriorTrim(modelId, spec, kit, mats, addStatic, v3);
 
   const smallFins = (count: number, y: number, z: number, width: number, height: number, depth: number) => {
     for (let i = 0; i < count; i++) {
@@ -1926,6 +2293,8 @@ function addDetails(
     const yL = shoulderY(spec, 1.86) + 0.004;
     for (const side of [-1, 1] as const) {
       const label = side > 0 ? "dx" : "sx";
+      // Cornice scura annegata nella fiancata, con la lente chiara in rilievo.
+      addStatic(softBlob(0.155, 0.05, 0.18, side * 0.64, yL - 0.018, 1.86, -0.08, side * 0.16, 0, 6, 4), mats.carbon);
       const g = ellipsoid(0.135, 0.06, 0.16, side * 0.64, yL, 1.85, -0.08, side * 0.16, 0);
       parts.push(kit.makeSimplePart(`headlight-${label}`, `Faro anteriore ${label}`, "front", g, mats.lightWhite, 2.0, 2.4));
     }
@@ -1987,6 +2356,7 @@ function addDetails(
       const x0 = side * 0.63;
       const z0 = frontFaceZ(spec, x0, 0.32) + 0.026;
       const y0 = 0.145;
+      addStatic(softBlob(0.14, 0.105, 0.035, x0, y0 - 0.018, z0 - 0.008, 0, side * 0.22, 0, 6, 4), mats.carbon);
       const g = kit.merge([
         kit.box(0.034, 0.14, 0.04, x0, y0 - 0.055, z0),
         kit.box(0.15, 0.032, 0.04, x0 - 0.045, y0 + 0.02, z0, 0, 0, 0.75),
@@ -2042,6 +2412,7 @@ function addDetails(
       const hx = side * 0.64;
       const hz = frontFaceZ(spec, hx, 0.28) + 0.02;
       const hy = shoulderY(spec, 1.86) - 0.02;
+      addStatic(softBlob(0.195, 0.042, 0.13, hx, hy - 0.018, hz + 0.012, 0, side * 0.26, side * -0.06, 6, 4), mats.carbon);
       const g = ellipsoid(0.17, 0.05, 0.11, hx, hy, hz, 0, side * 0.26, side * -0.06);
       parts.push(kit.makeSimplePart(`headlight-${label}`, `Faro anteriore ${label}`, "front", g, mats.lightWhite, 1.8, 2.3));
 
@@ -2093,6 +2464,7 @@ function addDetails(
       const hx = side * 0.66;
       const hz = frontFaceZ(spec, hx, 0.22) + 0.016;
       const hy = 0.255;
+      addStatic(kit.box(0.38, 0.075, 0.06, hx, hy - 0.006, hz - 0.022, 0.02, side * 0.26, side * -0.04), mats.carbon);
       const g = kit.merge([
         kit.box(0.34, 0.055, 0.09, hx, hy, hz, 0.02, side * 0.26, side * -0.04),
         kit.box(0.15, 0.045, 0.08, side * 0.52, hy - 0.008, hz - 0.035, 0.02, side * 0.2, 0),
@@ -2201,6 +2573,7 @@ function addDetails(
       const hx = side * 0.65;
       const hz = frontFaceZ(spec, hx, 0.26) + 0.012;
       const hy = shoulderY(spec, 1.84) - 0.008;
+      addStatic(softBlob(0.148, 0.062, 0.192, hx, hy - 0.016, hz + 0.008, -0.05, side * 0.16, 0, 6, 4), mats.carbon);
       const g = ellipsoid(0.125, 0.075, 0.17, hx, hy, hz, -0.05, side * 0.16, 0);
       parts.push(kit.makeSimplePart(`headlight-${label}`, `Faro anteriore ${label}`, "front", g, mats.lightWhite, 1.9, 2.3));
 

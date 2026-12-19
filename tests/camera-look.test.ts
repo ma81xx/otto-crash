@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMERA_LOOK, dragLookOffset, recenterLookOffset } from "../src/game/camera";
+import { CAMERA_LOOK, advanceLookHold, dragLookOffset, recenterLookOffset } from "../src/game/camera";
 
 describe("orbita touch della telecamera", () => {
   it("trascinando a destra la visuale ruota a destra; l'asse Y è invertito", () => {
@@ -50,5 +50,33 @@ describe("orbita touch della telecamera", () => {
     expect(Math.abs(yaw)).toBeLessThan(0.01);
     expect(Math.abs(pitch)).toBeLessThan(0.01);
     expect(recenterLookOffset(0.0001, 1 / 60)).toBe(0);
+  });
+
+  it("dopo il rilascio mantiene l'orbita libera per 3 secondi prima del ritorno", () => {
+    expect(CAMERA_LOOK.RETURN_DELAY).toBe(3);
+    let hold: number = CAMERA_LOOK.RETURN_DELAY;
+    let yaw = 1.2;
+    // Per 3 secondi a 60 fps l'attesa assorbe tutto il delta: la visuale non si muove.
+    for (let i = 0; i < 180; i++) {
+      const step = advanceLookHold(hold, 1 / 60);
+      hold = step.hold;
+      yaw = recenterLookOffset(yaw, step.dt);
+    }
+    expect(hold).toBeCloseTo(0, 6);
+    expect(yaw).toBe(1.2);
+
+    // Il passo successivo inizia il ritorno, con il tempo residuo oltre l'attesa.
+    const firstStep = advanceLookHold(hold, 0.1);
+    expect(firstStep.hold).toBe(0);
+    expect(firstStep.dt).toBeCloseTo(0.1, 6);
+    const nextYaw = recenterLookOffset(yaw, firstStep.dt);
+    expect(nextYaw).toBeGreaterThan(0.5);
+    expect(nextYaw).toBeLessThan(yaw);
+
+    // Un ritardo frazionario viene smaltito correttamente nello stesso passo.
+    const split = advanceLookHold(0.04, 0.1);
+    expect(split.hold).toBe(0);
+    expect(split.dt).toBeCloseTo(0.06, 6);
+    expect(advanceLookHold(0, -1).dt).toBe(0);
   });
 });

@@ -55,6 +55,7 @@ src/game/
   car-models.ts             catalogo modelli auto, nomi, categorie, vernici e parsing scelta (puro, testato)
   car-model.ts              materiali, helper geometrici, modello originale e dispatcher delle carrozzerie
   car-variants.ts           specifiche e geometria procedurale delle sette carrozzerie aggiuntive
+  car-geometry.ts           helper geometrici puri riusati da motore, interni e sottoscocca
   deformation.ts            funzione pura di ammaccatura plastica (testata)
   fracture.ts               frammentazione griglie in schegge (testata)
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
@@ -298,7 +299,8 @@ docs/screenshots/           screenshot usati nel README (versionati)
   `lookPitch` (limitato tra `CAMERA_LOOK.MIN_PITCH` e `MAX_PITCH`; asse Y invertito:
   trascinare in basso alza la camera), ruota camera e punto osservato attorno a un
   perno sul telaio così l'auto resta inquadrata, e al rilascio torna in inseguimento
-  con smorzamento lento (`RETURN_RATE = 4.0`). Non usarla durante cinema/menu:
+  con smorzamento lento (`RETURN_RATE = 4.0`) dopo un'attesa di 3 secondi
+  (`RETURN_DELAY = 3.0`, smaltita da `advanceLookHold` in tempo reale). Non usarla durante cinema/menu:
   `trigger()`, `snapToChase()`, `cancelCinema()`, `resetForSession()` e la camera menu
   azzerano l'orbita. La camera non deve mai scendere sotto il piano stradale dopo
   l'orbita (`groundHeightNear` + margine).
