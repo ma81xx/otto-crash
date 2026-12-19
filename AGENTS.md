@@ -81,6 +81,7 @@ tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento dei modelli auto
+tests/pwa.test.ts           test unitari su URL versionato e reload del service worker
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -441,7 +442,17 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `public/sw.js` viene registrato solo in produzione da `src/pwa.ts`. Precarica
   `index.html`, `fonts.css`, i bundle con hash letti dall'HTML, i font e le icone.
   Se si aggiungono asset critici o font, aggiornare `CORE_FILES`/il parsing o il
-  precache. Incrementare `CACHE_NAME` quando cambia la strategia di cache.
+  precache. `CACHE_NAME` usa il `BUILD_ID` della build, così ogni rilascio crea
+  una cache nuova e `activate` elimina le precedenti.
+- Aggiornamento automatico: `vite.config.ts` genera un `BUILD_ID` per build, lo
+  sostituisce al marcatore `__OTTO_BUILD_ID__` in `sw.js` e lo passa all'app come
+  `__BUILD_ID__`. `src/pwa.ts` registra `sw.js?v=<build>` con
+  `updateViaCache: "none"` e ricontrolla al ritorno visibile, su `pageshow`
+  ripristinato, su `online` e ogni 60 s. Quando `skipWaiting()` +
+  `clients.claim()` del nuovo worker fanno scattare `controllerchange`, la pagina
+  si ricarica da sola; al primo install non ricarica. Non rimuovere skipWaiting,
+  clients.claim, il reload automatico o il versionamento di `sw.js`: senza, una
+  PWA aperta (o tornata in primo piano) resta sulla build precedente.
 - Le risposte ricostruite da testo nel service worker devono rimuovere
   `content-encoding`, `content-length` e `transfer-encoding`: il corpo è già
   decodificato e lasciarli produce pagine vuote o bloccate offline.
@@ -480,8 +491,9 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
 (`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`),
 countdown di partenza (`tests/countdown.test.ts`), orbita touch della telecamera
-(`tests/camera-look.test.ts`), strisciamento sui muretti (`tests/wall-scrape.test.ts`)
-e catalogo dei modelli auto (`tests/car-models.test.ts`).
+(`tests/camera-look.test.ts`), strisciamento sui muretti (`tests/wall-scrape.test.ts`),
+catalogo dei modelli auto (`tests/car-models.test.ts`) e aggiornamento PWA
+(`tests/pwa.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser

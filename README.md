@@ -24,7 +24,7 @@ yarn test         # test unitari (Vitest)
 
 Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera, oppure su smartphone Android in orizzontale con i comandi touch. La qualità predefinita è **Prestazioni**; puoi passare ad **Alta** dal menu e la scelta viene ricordata.
 
-OTTO è anche una **PWA installabile**: quando il browser lo consente compare **INSTALLA APP** nel menu; in alternativa usa l’installazione dalla barra del browser. Avviata come app parte in schermo intero, in orizzontale, e dopo il primo caricamento funziona anche **offline**. Le funzioni PWA richiedono HTTPS (oppure `localhost`).
+OTTO è anche una **PWA installabile**: quando il browser lo consente compare **INSTALLA APP** nel menu; in alternativa usa l’installazione dalla barra del browser. Avviata come app parte in schermo intero, in orizzontale, e dopo il primo caricamento funziona anche **offline**. Ogni nuova build viene rilevata e applicata automaticamente: la pagina si ricarica da sola quando il service worker aggiornato prende il controllo, anche nella PWA installata al ritorno in primo piano o al ritorno online. Le funzioni PWA richiedono HTTPS (oppure `localhost`).
 
 ## Comandi
 
@@ -148,6 +148,7 @@ tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento 
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
 - Il gioco supporta tastiera su desktop e comandi touch multi-dito su smartphone Android in orizzontale. L'interfaccia touch usa Pointer Events, `env(safe-area-inset-*)` e viewport dinamica, con HUD compatta e pulsanti separati per non coprire la guida. L'indicatore unico contagiri/velocità/marcia è in alto al centro su touch e in basso a sinistra su desktop; i pulsanti sterzo, GAS e FRENO sono più larghi per essere comodi con i pollici.
 - La PWA usa `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`, icone 192/512 e maskable) e `public/sw.js`. Il service worker viene registrato solo nella build di produzione: precarica `index.html`, `fonts.css`, bundle con hash, font e icone; poi serve le navigazioni con rete-first e gli asset con cache-first. Le risposte ricostruite da testo rimuovono gli header di compressione originali per evitare pagine vuote offline.
+- **Aggiornamento automatico**: `vite.config.ts` assegna a ogni build un `BUILD_ID` e lo scrive in `sw.js` (e nella cache con lo stesso id). `sw.js` viene registrato con `?v=<build>` e `updateViaCache: "none"`; `src/pwa.ts` ricontrolla l'aggiornamento ogni 60 s, al ritorno visibile, al ripristino dalla cache e al ritorno online. Il nuovo worker attiva subito (`skipWaiting` + `clients.claim`) e la pagina già controllata si ricarica una sola volta su `controllerchange`, mentre al primo install non ricarica.
 - Lo schermo intero usa la Fullscreen API (con fallback webkit); se il gioco è già avviato come PWA installata in modalità fullscreen/standalone il pulsante viene nascosto e non serve richiederlo. Il tasto `F` e i pulsanti in menu/pausa funzionano anche per uscire.
 
 ## API di collaudo

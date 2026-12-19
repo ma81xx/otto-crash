@@ -1,6 +1,10 @@
 /* OTTO — Crash Circuit: service worker per installabilità PWA e avvio offline. */
+// La build di Vite sostituisce il marcatore con un id univoco: cambia il file
+// sw.js a ogni rilascio, quindi il browser installa il nuovo worker e la PWA
+// aggiorna cache e pagina invece di restare sulla versione precedente.
+const BUILD_ID = "__OTTO_BUILD_ID__";
 const CACHE_PREFIX = "otto-crash-circuit-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_PREFIX}${BUILD_ID}`;
 const BASE = new URL("./", self.location.href);
 const INDEX_URL = new URL("index.html", BASE).href;
 const FONT_CSS_URL = new URL("fonts.css", BASE).href;
