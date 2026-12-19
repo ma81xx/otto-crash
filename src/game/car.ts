@@ -16,6 +16,7 @@ import { GameAudio } from "./audio";
 import { COLLISION, interactionGroups, type TrackFrame } from "./track";
 import { clamp, clamp01, damp, lerp, mulberry32, smoothstep } from "./math";
 import { headlightEmissive, wheelSprayInterval, wheelSprayStrength } from "./weather";
+import { CAR_MODELS, type CarModelId } from "./car-models";
 
 export interface CarInput {
   throttle: number;
@@ -43,6 +44,8 @@ export interface CarOptions {
   id?: string;
   paintColor?: number;
   skidOffset?: number;
+  /** Modello di carrozzeria procedurale; il telaio fisico è condiviso tra tutti i modelli. */
+  model?: CarModelId;
 }
 
 export type ColliderZone = "front" | "mid" | "rear";
@@ -129,6 +132,7 @@ export class Car {
   readonly colliderZones = new Map<number, ColliderZone>();
   readonly mass = 1100;
   readonly id: string;
+  readonly model: CarModelId;
   private readonly skidOffset: number;
   private readonly sourcePrefix: string;
 
@@ -179,9 +183,10 @@ export class Car {
     options: CarOptions = {},
   ) {
     this.id = options.id ?? "player";
+    this.model = options.model ?? "originale";
     this.skidOffset = options.skidOffset ?? 0;
     this.sourcePrefix = `${this.id}:`;
-    this.visual = createCarVisual(options.paintColor);
+    this.visual = createCarVisual(options.paintColor ?? CAR_MODELS[this.model].paint, this.model);
     this.group = this.visual.group;
     this.scene.add(this.group);
     // La proiezione dei fari vive nello spazio mondo, appoggiata all'asfalto:
@@ -399,7 +404,7 @@ export class Car {
       const wheel = this.visual.wheels[i];
       const susp = this.vehicle.wheelSuspensionLength(i) ?? SUSPENSION_REST;
       const clampedSusp = clamp(susp, 0.03, SUSPENSION_REST + SUSPENSION_TRAVEL);
-      wheel.root.position.set(spec.connection.x, spec.connection.y - clampedSusp, spec.connection.z);
+      wheel.root.position.set(spec.connection.x + wheel.outset, spec.connection.y - clampedSusp, spec.connection.z);
       wheel.root.rotation.y = spec.isFront ? this.steerActual : 0;
 
       const lockedRear = input.handbrake && !spec.isFront;
@@ -704,9 +709,9 @@ export class Car {
     localDir.normalize();
     localPoint = localPoint.clone();
     // Clamp difensivo: eventuali contatti fuori sagoma non devono deformare tutto.
-    localPoint.x = clamp(localPoint.x, -1.1, 1.1);
-    localPoint.y = clamp(localPoint.y, -0.45, 0.7);
-    localPoint.z = clamp(localPoint.z, -2.35, 2.35);
+    localPoint.x = clamp(localPoint.x, -1.15, 1.15);
+    localPoint.y = clamp(localPoint.y, -0.45, 1.3);
+    localPoint.z = clamp(localPoint.z, -2.45, 2.45);
 
     const report: DamageReport = {
       panelId: "",
@@ -726,7 +731,9 @@ export class Car {
     let bestScore = Infinity;
     for (const panel of this.visual.panels) {
       if (panel.detached) continue;
-      if (panel.id === "roof" && localPoint.y < 0.3) continue;
+      // Il tetto è raggiungibile solo da sopra il bordo superiore della cellula abitativa
+      // (varia molto tra supercar basse e SUV/utilitarie alte).
+      if (panel.id === "roof" && localPoint.y < panel.bbox.min.y - 0.04) continue;
       let score = distancePointToBox(localPoint, panel.bbox);
       if (panel.id === "roof") score += 0.12;
       if (zoneHint === "front" && panel.zone === "front") score -= 0.1;
@@ -758,7 +765,7 @@ export class Car {
     // 3. Ammaccature secondarie sui pannelli vicini
     for (const panel of this.visual.panels) {
       if (panel === best || panel.detached) continue;
-      if (panel.id === "roof" && localPoint.y < 0.32) continue;
+      if (panel.id === "roof" && localPoint.y < panel.bbox.min.y - 0.02) continue;
       const d = distancePointToBox(localPoint, panel.bbox);
       if (d < 0.12) {
         const scale = 1 - d / 0.12;
@@ -1186,7 +1193,23 @@ export class Car {
 
   dispose(): void {
     this.scene.remove(this.visual.headlightBeams);
+    // Le geometrie e i materiali sono unici per auto (tranne il materiale condiviso dei fasci).
+    this.visual.headlightBeams.geometry.dispose();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) {
+        if (mat && mat !== this.visual.headlightBeamMaterial) materials.add(mat);
+      }
+    });
+    for (const geo of geometries) geo.dispose();
+    for (const mat of materials) mat.dispose();
     this.scene.remove(this.group);
+    this.world.removeRigidBody(this.body);
   }
 }
 

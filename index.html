@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="OTTO — guida una supercar su un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
+      content="OTTO — scegli tra otto carrozzerie, guida un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
     />
     <title>OTTO — Crash Circuit</title>
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -197,15 +197,33 @@
           </h1>
 
           <p class="menu-lede">
-            Una supercar, un circuito ad otto e nessuna curva al sicuro, dal tramonto alla notte sotto la
+            Otto carrozzerie, un circuito ad otto e nessuna curva al sicuro, dal tramonto alla notte sotto la
             pioggia. Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
           </p>
 
           <ul class="feature-row" aria-label="Caratteristiche">
+            <li><i></i>8 modelli selezionabili</li>
             <li><i></i>Mesh deformabile in tempo reale</li>
             <li><i></i>Detriti e vetri fisici</li>
-            <li><i></i>Regia slow-motion dinamica</li>
           </ul>
+
+          <div class="car-picker" role="group" aria-label="Scegli il modello di auto">
+            <div class="car-picker-head">
+              <span class="seg-label">AUTO</span>
+              <span class="car-picker-hint">SCEGLI LA CARROZZERIA</span>
+            </div>
+            <div class="car-picker-track">
+              <button type="button" class="car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+            </div>
+            <p class="car-picker-note">SUPERCAR V8 · La coupé originale: motore centrale, assetto da pista e carrozzeria scolpita.</p>
+          </div>
 
           <div class="menu-actions">
             <button id="start-btn" type="button" class="btn btn-primary">
@@ -263,6 +281,23 @@
             <div><span class="label">MIGLIOR GIRO</span><b id="pause-best" class="mono">--:--.---</b></div>
             <div><span class="label">INCIDENTI</span><b id="pause-crashes" class="mono">0</b></div>
             <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
+          </div>
+          <div class="car-picker car-picker-pause" role="group" aria-label="Cambia modello di auto">
+            <div class="car-picker-head">
+              <span class="seg-label">AUTO</span>
+              <span class="car-picker-hint">CAMBIA CARROZZERIA · L'AUTO VIENE RIPARATA</span>
+            </div>
+            <div class="car-picker-track">
+              <button type="button" class="car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+            </div>
+            <p class="car-picker-note">SUPERCAR V8 · La coupé originale: motore centrale, assetto da pista e carrozzeria scolpita.</p>
           </div>
           <div class="pause-actions">
             <button id="resume-btn" type="button" class="btn btn-primary">

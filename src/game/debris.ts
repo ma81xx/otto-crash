@@ -182,6 +182,16 @@ export class DebrisSystem {
     }
   }
 
+  /** Rimuove tutti i detriti di un'auto (es. prima di sostituirne il modello). */
+  removeBySourcePrefix(prefix: string): void {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const e = this.entries[i];
+      if (e.sourceId && e.sourceId.startsWith(prefix)) {
+        this.destroyEntry(e);
+      }
+    }
+  }
+
   removeByMesh(mesh: THREE.Object3D): boolean {
     const entry = this.entries.find((e) => e.mesh === mesh);
     if (!entry) return false;

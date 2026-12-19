@@ -2,6 +2,7 @@ import type { FullscreenState } from "./fullscreen";
 import { RACE_LAPS } from "./race";
 import { clamp01, formatTime, padScore } from "./math";
 import { isWeatherMode, type WeatherMode } from "./weather";
+import { CAR_MODELS, isCarModelId, type CarModelId } from "./car-models";
 
 export type QualityLevel = "high" | "low";
 
@@ -11,6 +12,7 @@ export interface UIHandlers {
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
   onWeather: (weather: WeatherMode) => void;
+  onCarModel: (model: CarModelId) => void;
   onAudioToggle: () => void;
   onSlowMoToggle: () => void;
   onFullscreen: () => void;
@@ -121,6 +123,9 @@ export class GameUI {
   }> = [];
   private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
   private weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-weather]"));
+  private carButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".car-btn[data-car-model]"));
+  private carNotes = Array.from(document.querySelectorAll<HTMLElement>(".car-picker-note"));
+  private carModel: CarModelId = "originale";
   private quality: QualityLevel = "low";
   private lastHud: Record<string, string | number> = {};
   private toastTimeout: number | null = null;
@@ -140,6 +145,12 @@ export class GameUI {
       btn.addEventListener("click", () => {
         const w = btn.dataset.weather;
         if (isWeatherMode(w)) handlers.onWeather(w);
+      });
+    }
+    for (const btn of this.carButtons) {
+      btn.addEventListener("click", () => {
+        const model = btn.dataset.carModel;
+        if (isCarModelId(model)) handlers.onCarModel(model);
       });
     }
     this.menuAudio.addEventListener("click", () => handlers.onAudioToggle());
@@ -269,6 +280,33 @@ export class GameUI {
 
   getQuality(): QualityLevel {
     return this.quality;
+  }
+
+  /** Evidenzia il modello scelto e aggiorna la descrizione in menu e pausa. */
+  setCarModel(model: CarModelId): void {
+    this.carModel = model;
+    const info = CAR_MODELS[model];
+    for (const btn of this.carButtons) {
+      const active = btn.dataset.carModel === model;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+      if (active) {
+        // Mantiene il pulsante attivo visibile nella striscia orizzontale, senza muovere la pagina.
+        const track = btn.parentElement;
+        if (track) {
+          const left = btn.offsetLeft;
+          const right = left + btn.offsetWidth;
+          if (left < track.scrollLeft) track.scrollLeft = Math.max(0, left - 8);
+          else if (right > track.scrollLeft + track.clientWidth) track.scrollLeft = right - track.clientWidth + 8;
+        }
+      }
+    }
+    const note = `${info.category} · ${info.tagline}`;
+    for (const el of this.carNotes) el.textContent = note;
+  }
+
+  getCarModel(): CarModelId {
+    return this.carModel;
   }
 
   setWeather(weather: WeatherMode): void {

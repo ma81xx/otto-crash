@@ -1,6 +1,6 @@
 # OTTO — Crash Circuit
 
-Un gioco di guida 3D da browser: una supercar, un circuito a otto con **incrocio centrale a raso**, un crash derby di **8 giri** contro cinque rivali guidate dall'IA e **tre condizioni meteo** (sole, notte, pioggia), con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
+Un gioco di guida 3D da browser: **otto carrozzerie selezionabili** (dalla supercar alla GT3, dalla berlina sportiva alla 4x4 squadrata), un circuito a otto con **incrocio centrale a raso**, un crash derby di **8 giri** contro cinque rivali guidate dall'IA e **tre condizioni meteo** (sole, notte, pioggia), con **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
 
 ![Stack](https://img.shields.io/badge/Three.js-0.187-black) ![Fisica](https://img.shields.io/badge/Rapier3D-0.21-orange) ![Build](https://img.shields.io/badge/Vite-8-blue)
 
@@ -40,6 +40,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
 | Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
 | Scegliere il meteo | pulsanti `METEO`: `SOLE`, `NOTTE`, `PIOGGIA` in menu o pausa | stessi pulsanti in menu o pausa |
+| Scegliere l'auto | pulsanti `AUTO` in menu o pausa | stessi pulsanti in menu o pausa (striscia scorrevole) |
 | Guardare l'auto | — | trascina in un'area libera da controlli (torna in inseguimento al rilascio) |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |
@@ -52,8 +53,18 @@ I comandi touch sono **multi-dito**: puoi tenere premuti gas, freno e sterzo ins
 - **Circuito ad otto** generato proceduralmente: anello a lemniscata piatto con **incrocio centrale a raso**, barriere e cordoli aperti sull'incrocio, asfalto di raccordo, vie di fuga, guardrail, gantry di partenza, tribuna con pubblico, torri faro, alberi e colline.
 - **Meteo selezionabile** da menu e pausa (`otto.weather.v1`, default `SOLE`). **Sole** è il tramonto originale con i fari spenti; **Notte** aggiunge cielo stellato, luce lunare, fari accesi su tutte le auto con una proiezione a ventaglio ancorata all'asfalto che parte dal paraurti e sfuma in lontananza (resta accesa anche in frenata), lampioni fuori dal percorso e torri faro illuminate; **Pioggia** schiarisce il cielo in una foschia fredda, bagna asfalto, cordoli e guardrail (riflessi, pozze con increspature), fa cadere una pioggia animata in GPU, solleva spruzzi dalle ruote in movimento e aggiunge un velo bagnato ai bordi dello schermo dietro l'HUD, senza blur né oscuramento del centro. Anche il sottofondo audio della pioggia è sintetizzato.
   - Per non pesare sulle prestazioni non ci sono luci dinamiche extra: fari, lampioni e torri usano materiali emissivi, aloni additivi e mesh istanziate; la pioggia è un unico `LineSegments` animato nel vertex shader (480 gocce in `Prestazioni`, 900 in `Alta`) e gli spruzzi hanno un tetto di 140/220 particelle. Il velo bagnato è un overlay CSS statico senza `backdrop-filter`.
+- **Otto modelli di auto selezionabili** (preferenza salvata in `otto.car.v1`): il selettore `AUTO` in menu e pausa cambia subito la carrozzeria del giocatore e l'anteprima nel menu. Il catalogo in `car-models.ts` comprende:
+  - **STRADALE** — la supercar originale a motore centrale, rosso corsa;
+  - **GT3 CORSA** — coupé da competizione bianca a strisce, con roll-bar, presa sul tetto, splitter e alettone maggiorato;
+  - **TORO V12** — supercar a cuneo verde lime, linee tese, fari a Y, prese laterali e coda alta in carbonio;
+  - **ROSSA GT** — supercar rossa morbida e muscolosa, con fiancate scavate, doppi fanali tondi e scarichi centrali;
+  - **M-SPORT** — berlina sportiva blu con doppio rene, tetto in carbonio, gill laterali, quattro scarichi e spoiler sul baule;
+  - **PANDA 4X4** — utilitaria bianca alta e squadrata, con barre sul tetto, plastica nera, fari tondi e tre finestrini laterali;
+  - **TARGA GT** — supercar argento a goccia, con tettuccio scuro, passaruota generosi, cofano motore a lamelle e scarichi alti;
+  - **GELÄNDE** — SUV di lusso squadrato verde scuro, con griglia a tre barre, cerchi passaruota, pedane, barre sul tetto e ruota di scorta sul portellone.
+  Tutte le carrozzerie sono procedurali, hanno gli stessi pannelli deformabili, vetri frangibili e parti staccabili (fari, fanali, specchietti e un pezzo caratteristico: alettone, spoiler o ruota di scorta) e condividono telaio fisico, collisioni e prestazioni. Le rivali usano cinque carrozzerie diverse (M-SPORT, TORO V12, PANDA 4X4, ROSSA GT, TARGA GT) con i propri colori.
 - **Crash derby su 8 giri**: cinque auto rivali con fisica completa, colori e **profili di guida distinti** girano in autonomia. Il pilota automatico calcola la traiettoria con offset personale più un taglio dell'interno basato sulla curvatura con segno, e la velocità con una vera frenata cinematica (`v = √(v_curva² + 2·a_frenata·distanza)`): **BLU** è equilibrata, **GIALLA** stacca tardi, **VERDE** è prudente, **VIOLA** taglia di più le curve, **BIANCA** è pulita e decisa sul freno. Giocatore e rivali partono insieme da una **griglia a due colonne**; alla partenza il semaforo sul gantry e l'overlay **3-2-1-VIA!** tengono le auto bloccate: cronometro, giri e IA partono solo al verde (i bip sono sintetizzati). Le auto si scontrano fisicamente tra loro, con danni, detriti e punteggio/regia per gli urti del giocatore. Sopra ogni rivale compaiono **posizione in gara** e una **piccola barra di integrità**; la classifica live è nel timer (`POS x/6`). Con integrità ridotta calano potenza e velocità massima (circa il 77% a metà integrità) e anche le rivali rallentano i propri obiettivi di velocità; quando l'integrità scende a zero l'auto è distrutta: motore spento e freni bloccati, non può più guidare né essere recuperata. La gara termina quando la prima auto completa gli **8 giri**, con schermata di risultato e pulsante **NUOVA GARA**.
-- **Auto sportiva procedurale** (nessun modello esterno): carrozzeria in pannelli separati, abitacolo, motore, roll-bar, cerchi a cinque razze, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo. Le rivali usano la stessa geometria con verniciature diverse.
+- **Auto procedurali** (nessun modello esterno): ogni carrozzeria è costruita da superfici parametriche e primitive (pannelli separati, abitacolo, motore, cerchi con numero di razze e colore dedicati, fari e fanali emissivi, vernice clearcoat con riflessi generati dal cielo). Lo stile di ogni modello vive in `car-variants.ts`; le parti statiche restano unite per materiale per contenere le draw call.
 - **Guida**: fisica Rapier a 120 Hz, trazione integrale a prevalenza posteriore, sospensioni a ray-cast, freno a mano che riduce l'aderenza posteriore, deportanza e resistenza aerodinamica, limitatore di velocità, danni al motore che riducono la potenza e fumano. L'acceleratore risponde subito (circa il 97% in 100 ms, sia da tastiera sia da touch).
 - **Cronometraggio**: quattro checkpoint in ordine, giri cronometrati, miglior giro salvato in `localStorage`, settori, punteggio danni e integrità dell'auto.
 - **Incidenti**:
@@ -93,7 +104,9 @@ src/game/
   environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri, meteo notturno
   weather.ts               tipi e configurazioni meteo, budget pioggia/spruzzi (puro, testato)
   car.ts                   fisica auto, telemetria, danni, distacco, frattura vetri, spruzzi
-  car-model.ts             geometria procedurale auto, pannelli, materiali, ruote, fari
+  car-models.ts            catalogo modelli auto, nomi, descrizioni, vernici e preferenza (puro)
+  car-model.ts             materiali, helper geometrici, modello originale e dispatcher delle carrozzerie
+  car-variants.ts          specifiche e geometria procedurale delle sette carrozzerie aggiuntive
   deformation.ts           funzione pura di ammaccatura plastica
   fracture.ts              frammentazione griglie in schegge
   debris.ts                pool di detriti rigidi con limiti e scadenze
@@ -118,12 +131,13 @@ tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 tests/wall-scrape.test.ts   test unitari su strisciamento contro i muretti
+tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento dei modelli auto
 ```
 
 ## Note tecniche
 
 - La deformazione è un **modello ibrido**, non un soft-body FEM completo: il telaio resta un corpo rigido Rapier e la lamiera è una mesh ad alta densità deformata plasticamente dagli impulsi reali di collisione. Questo permette di mantenere stabilità e 60 fps con detriti e rallentatore attivi.
-- Le rivali usano lo stesso telaio fisico e la stessa carrozzeria deformabile del giocatore. Il pilota automatico (`src/game/ai.ts`) segue la linea della pista con offset personale e taglio dell'interno (`cornerLineBias` sulla `signedCurvature` precalcolata), frena in base a `cornerEntrySpeedLimit` e si ricolloca in pista se viene ribaltato o bloccato. Ogni rivale ha un proprio profilo in `RIVAL_PROFILES` (linea, frenata, tenuta in curva, sterzo, ritmo): non uniformare i profili. I detriti sono separati per auto tramite un prefisso sull'id sorgente, così il ripristino di una vettura non rimuove i pezzi delle altre.
+- Tutti i modelli condividono lo stesso telaio fisico (collider, masse, sospensioni a ray-cast e `WHEEL_SPECS`): cambiano solo geometria, vernice, cerchi e dettagli visivi, con un eventuale `outset` visivo delle ruote. Ogni carrozzeria deve comunque esporre gli stessi id di pannelli (`hood`, `frontBumper`, `fender-sx/dx`, `door-sx/dx`, `quarter-sx/dx`, `roof`, `rearDeck`, `rearBumper`), vetri (`windshield`, `rearGlass`, `sideGlass-sx/dx`) e parti con prefissi `headlight`, `taillight`, `mirror`, più un pezzo caratteristico. `Game.setCarModel()` sostituisce l'auto del giocatore ricreandola con lo stesso telaio, preservando posa e velocità fuori dal menu, ripulendo detriti e risorse e aggiornando la mappa dei collider. Il pilota automatico (`src/game/ai.ts`) segue la linea della pista con offset personale e taglio dell'interno (`cornerLineBias` sulla `signedCurvature` precalcolata), frena in base a `cornerEntrySpeedLimit` e si ricolloca in pista se viene ribaltato o bloccato. Ogni rivale ha un proprio profilo in `RIVAL_PROFILES` (linea, frenata, tenuta in curva, sterzo, ritmo) e una carrozzeria dedicata: non uniformare i profili. I detriti sono separati per auto tramite un prefisso sull'id sorgente, così il ripristino di una vettura non rimuove i pezzi delle altre.
 - La gara usa un tracker per auto (`src/game/race.ts`): il primo passaggio sulla linea avvia il primo giro, i successivi completano i giri; progresso continuo `laps + u` e classifica per posizione. I marker sopra le rivali sono DOM proiettati dalla camera e si sovrappongono il meno possibile; la gara finisce al primo che completa gli 8 giri. Un'auto con integrità ≤ 0,5% è considerata distrutta (`Car.isWrecked`): non riceve coppia, frena e non viene recuperata.
 - L'incrocio centrale è a raso: `Track` mantiene la pista piatta, interrompe barriere, cordoli, linee e ghiaia attorno al centro e copre la sovrapposizione dei due nastri d'asfalto con piastre di raccordo.
 - La fisica gira a **120 Hz** con accumulatore e rendering interpolato dal vsync; il rallentatore rallenta solo il tempo simulato. Il delta reale è limitato a `8 / 120 s`, così fino a ~15 fps la simulazione non perde tempo.
@@ -146,6 +160,7 @@ __otto.crash(110, 1, 25, -2.2, 0.968)        // lancia l'auto verso il muretto d
 __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setWeather("night")                   // "sun" | "night" | "rain"
+__otto.setCarModel("panda")                  // "originale" | "gt3" | "lambo" | "ferrari" | "m3" | "panda" | "porsche" | "gclass"
 __otto.skipCountdown()                       // salta il 3-2-1 e dà subito il via
 __otto.setSlowMo(false)                      // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                // forza/disattiva l'interfaccia touch

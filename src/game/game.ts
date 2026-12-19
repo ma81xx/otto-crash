@@ -10,10 +10,12 @@ import { Track, TRACK, type StaticSurface, type TrackFrame } from "./track";
 import { buildEnvironment, type Environment } from "./environment";
 import {
   Car,
+  EMPTY_INPUT,
   type CarInput,
   type ColliderZone,
   type DamageReport,
 } from "./car";
+import { CAR_MODELS, isCarModelId, parseCarModel, type CarModelId } from "./car-models";
 import { AIDriver, gridSlot, START_GRID } from "./ai";
 import { DebrisSystem } from "./debris";
 import { Effects } from "./effects";
@@ -59,11 +61,13 @@ const QUALITY_KEY = "otto.quality.v2";
 const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_KEY = "otto.slowmo.v1";
 const WEATHER_KEY = "otto.weather.v1";
+const CAR_MODEL_KEY = "otto.car.v1";
 const COLLISION_GAIN = 0.5;
 
 interface RivalProfile {
   name: string;
   color: number;
+  model: CarModelId;
   laneOffset: number;
   laneSwing: number;
   lanePhase: number;
@@ -76,11 +80,13 @@ interface RivalProfile {
 }
 
 // Piloti volutamente diversi: BLU equilibrato, GIALLA stacca tardi, VERDE prudente,
-// VIOLA gran tagliatore di curve, BIANCA pulita e decisa sul freno.
+// VIOLA gran tagliatore di curve, BIANCA pulita e decisa sul freno. Ognuno ha anche
+// una carrozzeria diversa, così la griglia mostra modelli differenti in pista.
 const RIVAL_PROFILES: RivalProfile[] = [
   {
     name: "BLU",
     color: 0x2f7bff,
+    model: "m3",
     laneOffset: -2.9,
     laneSwing: 0.75,
     lanePhase: 0,
@@ -94,6 +100,7 @@ const RIVAL_PROFILES: RivalProfile[] = [
   {
     name: "GIALLA",
     color: 0xffb31f,
+    model: "lambo",
     laneOffset: 2.6,
     laneSwing: 0.9,
     lanePhase: 1.37,
@@ -107,6 +114,7 @@ const RIVAL_PROFILES: RivalProfile[] = [
   {
     name: "VERDE",
     color: 0x20c997,
+    model: "panda",
     laneOffset: -1.2,
     laneSwing: 1.05,
     lanePhase: 2.74,
@@ -120,6 +128,7 @@ const RIVAL_PROFILES: RivalProfile[] = [
   {
     name: "VIOLA",
     color: 0xa259ff,
+    model: "ferrari",
     laneOffset: 1.4,
     laneSwing: 0.75,
     lanePhase: 4.11,
@@ -133,6 +142,7 @@ const RIVAL_PROFILES: RivalProfile[] = [
   {
     name: "BIANCA",
     color: 0xf2f2f2,
+    model: "porsche",
     laneOffset: -3.1,
     laneSwing: 0.9,
     lanePhase: 5.48,
@@ -278,6 +288,8 @@ export interface DebugState {
   state: string;
   quality: QualityLevel;
   weather: WeatherMode;
+  carModel: CarModelId;
+  carName: string;
   pixelRatio: number;
   slowMoEnabled: boolean;
   speedKmh: number;
@@ -347,6 +359,7 @@ export class Game {
   private state: "menu" | "playing" | "paused" | "finished" = "menu";
   private quality: QualityLevel = "low";
   private weather: WeatherMode = "sun";
+  private carModel: CarModelId = "originale";
   private audioMuted = false;
   private slowMoEnabled = true;
   private lowResScale = 1;
@@ -431,21 +444,24 @@ export class Game {
     this.debris = new DebrisSystem(this.world, this.scene);
     this.gridFrames = Array.from({ length: START_GRID.SLOTS }, (_, slot) => this.frameForGridSlot(slot));
     this.spawnFrame = this.gridFrames[START_GRID.PLAYER_SLOT];
+    this.loadSettings();
     this.car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame, {
       id: "player",
       skidOffset: 0,
+      model: this.carModel,
+      paintColor: CAR_MODELS[this.carModel].paint,
     });
     this.createRivals();
     this.director = new CameraDirector(window.innerWidth / Math.max(1, window.innerHeight), this.track);
     this.camera = this.director.camera;
 
-    this.loadSettings();
     this.ui = new GameUI({
       onStart: () => this.startGame(),
       onResume: () => this.resumeGame(),
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
       onWeather: (w) => this.applyWeather(w),
+      onCarModel: (model) => this.setCarModel(model),
       onAudioToggle: () => this.toggleAudio(),
       onSlowMoToggle: () => this.toggleSlowMo(),
       onFullscreen: () => {
@@ -458,6 +474,8 @@ export class Game {
     });
     this.ui.setRivalCount(this.rivals.length);
     this.ui.setQuality(this.quality);
+    this.ui.setWeather(this.weather);
+    this.ui.setCarModel(this.carModel);
     this.ui.setAudioMuted(this.audioMuted);
     this.ui.setSlowMoEnabled(this.slowMoEnabled);
     this.audio.setMuted(this.audioMuted);
@@ -514,6 +532,7 @@ export class Game {
         id: `rival-${i + 1}`,
         paintColor: profile.color,
         skidOffset: (i + 1) * 4,
+        model: profile.model,
       });
       const ai = new AIDriver(car, this.track, {
         startU: info.u,
@@ -558,6 +577,7 @@ export class Game {
       if (slowmo === "0") this.slowMoEnabled = false;
       else if (slowmo === "1") this.slowMoEnabled = true;
       this.weather = parseWeather(localStorage.getItem(WEATHER_KEY));
+      this.carModel = parseCarModel(localStorage.getItem(CAR_MODEL_KEY));
       const best = Number(localStorage.getItem(BEST_LAP_KEY));
       if (Number.isFinite(best) && best > 4 && best < 600) this.progress.bestLap = best;
     } catch {
@@ -778,6 +798,68 @@ export class Game {
     this.state = "playing";
     this.ui.hideMenu();
     this.resetSession();
+  }
+
+  /**
+   * Cambia la carrozzeria del giocatore. In menu aggiorna subito l'anteprima, in pausa
+   * o in gara sostituisce l'auto mantenendo posizione e velocità del telaio.
+   */
+  private setCarModel(model: CarModelId, persist = true): void {
+    if (!isCarModelId(model) || model === this.carModel) return;
+    const oldCar = this.car;
+    const preservePose = this.state !== "menu";
+    const pos = oldCar.position(new THREE.Vector3());
+    const rot = oldCar.body.rotation();
+    const lin = oldCar.body.linvel();
+    const ang = oldCar.body.angvel();
+
+    // Riporta i pezzi staccati nell'auto, elimina i suoi detriti e libera le risorse.
+    oldCar.repair();
+    this.debris.removeBySourcePrefix(`${oldCar.id}:`);
+    for (const handle of oldCar.colliderZones.keys()) this.carColliderZones.delete(handle);
+    oldCar.dispose();
+
+    this.carModel = model;
+    const next = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame, {
+      id: "player",
+      skidOffset: 0,
+      model,
+      paintColor: CAR_MODELS[model].paint,
+    });
+    this.car = next;
+    this.cars[0] = next;
+    for (const [handle, zone] of next.colliderZones) {
+      this.carColliderZones.set(handle, { carIndex: 0, zone });
+    }
+    if (preservePose) {
+      next.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);
+      next.body.setRotation({ x: rot.x, y: rot.y, z: rot.z, w: rot.w }, true);
+      next.body.setLinvel({ x: lin.x, y: lin.y, z: lin.z }, true);
+      next.body.setAngvel({ x: ang.x, y: ang.y, z: ang.z }, true);
+      next.body.resetForces(true);
+      next.body.resetTorques(true);
+    }
+    next.postStep(0, EMPTY_INPUT);
+    this.contactBursts.clear();
+    this.pendingEvents.length = 0;
+    this.lastReport = null;
+    this.accumulator = 0;
+    this.releaseDriveInput();
+    if (this.state === "menu") {
+      this.director.resetForSession();
+      this.syncMenuCamera(0.016);
+    } else {
+      // Un'eventuale regia o orbita in corso appartiene alla carrozzeria precedente.
+      this.director.cancelCinema();
+      this.cinemaUiActive = false;
+      this.ui.setCinema(false);
+      this.pendingCameraSnap = true;
+    }
+    this.hudAccum = HUD_UPDATE_INTERVAL;
+    this.ui.setCarModel(model);
+    this.ui.updateHud(this.buildHudData(), true);
+    if (persist) this.saveSetting(CAR_MODEL_KEY, model);
+    if (this.state === "playing") this.ui.showToast(`AUTO · ${CAR_MODELS[model].name}`, 1400);
   }
 
   private resetSession(): void {
@@ -1626,6 +1708,8 @@ export class Game {
       state: this.state,
       quality: this.quality,
       weather: this.weather,
+      carModel: this.carModel,
+      carName: CAR_MODELS[this.carModel].name,
       pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
       slowMoEnabled: this.slowMoEnabled,
       speedKmh: Number(t.speedKmh.toFixed(1)),
@@ -1687,6 +1771,7 @@ export class Game {
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
       setWeather: (weather: WeatherMode) => this.applyWeather(weather),
+      setCarModel: (model: CarModelId) => this.setCarModel(model),
       skipCountdown: () => this.cancelCountdown(),
       setSlowMo: (enabled: boolean) => this.setSlowMoEnabled(enabled),
       setTouchControls: (enabled: boolean) => this.applyTouchMode(enabled),

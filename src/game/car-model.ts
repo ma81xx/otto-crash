@@ -4,6 +4,13 @@ import { clamp01, lerp, smoothstep } from "./math";
 import type { GlassShardData } from "./fracture";
 import { generateShards } from "./fracture";
 import { createHeadlightProjectionTexture } from "./textures";
+import { CAR_MODELS, type CarModelId } from "./car-models";
+import {
+  buildVariantCar,
+  type BeamOptions,
+  type MaterialStyle,
+  type VariantKit,
+} from "./car-variants";
 
 export const CAR_COLORS = {
   paint: 0xd91f2c,
@@ -72,6 +79,8 @@ export interface GlassPane {
 export interface WheelVisual {
   root: THREE.Group;
   spin: THREE.Group;
+  /** Scostamento laterale puramente visivo rispetto al punto di contatto del ray-cast. */
+  outset: number;
 }
 
 export interface CarVisual {
@@ -222,7 +231,7 @@ function roofHalfWidth(z: number): number {
 
 // ─────────────────────────── Materiali ───────────────────────────
 
-function createMaterials(bodyPaint: number = CAR_COLORS.paint) {
+function createMaterials(bodyPaint: number = CAR_COLORS.paint, style: MaterialStyle = {}) {
   const paint = new THREE.MeshPhysicalMaterial({
     color: bodyPaint,
     vertexColors: true,
@@ -311,7 +320,7 @@ function createMaterials(bodyPaint: number = CAR_COLORS.paint) {
     metalness: 0.02,
   });
   const engineAccent = new THREE.MeshStandardMaterial({
-    color: 0xd8431a,
+    color: style.accentColor ?? 0xd8431a,
     roughness: 0.42,
     metalness: 0.35,
   });
@@ -321,7 +330,7 @@ function createMaterials(bodyPaint: number = CAR_COLORS.paint) {
     metalness: 0.02,
   });
   const rimMat = new THREE.MeshStandardMaterial({
-    color: 0xd5deee,
+    color: style.rimColor ?? 0xd5deee,
     roughness: 0.22,
     metalness: 0.92,
     envMapIntensity: 1.25,
@@ -601,7 +610,7 @@ function getHeadlightBeamMaterial(): THREE.MeshBasicMaterial {
  * Il trapezio è suddiviso in strisce lungo z: con soli due triangoli l'interpolazione
  * affine delle uv sposterebbe il fascio verso destra.
  */
-function buildHeadlightBeamGeometry(): THREE.BufferGeometry {
+function buildHeadlightBeamGeometry(opts: BeamOptions = {}): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
   const addVertex = (x: number, y: number, z: number, u: number, v: number) => {
@@ -609,13 +618,14 @@ function buildHeadlightBeamGeometry(): THREE.BufferGeometry {
     uvs.push(u, v);
   };
 
-  const zNear = 1.95;
-  const zFar = 16.0;
-  const halfNear = 0.8;
-  const halfFar = 2.75;
+  const zNear = opts.zNear ?? 1.95;
+  const zFar = opts.zFar ?? 16.0;
+  const halfNear = opts.halfNear ?? 0.8;
+  const halfFar = opts.halfFar ?? 2.75;
+  const center = opts.cx ?? 0.72;
   const rows = 16;
   for (const side of [-1, 1] as const) {
-    const cx = side * 0.72;
+    const cx = side * center;
     for (let r = 0; r < rows; r++) {
       const t0 = r / rows;
       const t1 = (r + 1) / rows;
@@ -641,7 +651,7 @@ function buildHeadlightBeamGeometry(): THREE.BufferGeometry {
 
 // ─────────────────────────── Costruzione auto ───────────────────────────
 
-export function createCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisual {
+function createOriginalCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisual {
   const mats = createMaterials(bodyPaint);
   const group = new THREE.Group();
   group.name = "car";
@@ -1129,7 +1139,7 @@ export function createCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisual
       spin.add(centerCap);
 
       group.add(root);
-      wheels.push({ root, spin });
+      wheels.push({ root, spin, outset: 0 });
     }
   }
 
@@ -1164,4 +1174,30 @@ export function createCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisual
     glassMaterial: mats.glassMaterial,
     shardMaterial: mats.shardMaterial,
   };
+}
+
+// ─────────────────────────── Catalogo modelli ───────────────────────────
+
+const variantKit: VariantKit = {
+  createMaterials: (bodyPaint, style) => createMaterials(bodyPaint, style),
+  grid: buildGridGeometry,
+  glassGrid: createGlassGeometry,
+  makePanel,
+  makeGlassPane,
+  makeSimplePart,
+  merge,
+  box: boxGeo,
+  cylinder: cylinderGeo,
+  beam: beamGeometry,
+  beamGeometry: buildHeadlightBeamGeometry,
+};
+
+/**
+ * Crea la carrozzeria procedurale del modello richiesto. Senza colore esplicito
+ * usa la verniciatura predefinita del modello; il telaio fisico resta condiviso.
+ */
+export function createCarVisual(bodyPaint?: number, modelId: CarModelId = "originale"): CarVisual {
+  const paint = bodyPaint ?? CAR_MODELS[modelId].paint ?? CAR_COLORS.paint;
+  if (modelId === "originale") return createOriginalCarVisual(paint);
+  return buildVariantCar(modelId, paint, variantKit);
 }

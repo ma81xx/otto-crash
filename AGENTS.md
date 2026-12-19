@@ -52,7 +52,9 @@ src/game/
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
   weather.ts                tipi/configurazioni meteo e budget pioggia/spruzzi (testata)
   car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri, spruzzi
-  car-model.ts              geometria procedurale auto, pannelli, materiali, ruote, roll-bar, fari
+  car-models.ts             catalogo modelli auto, nomi, categorie, vernici e parsing scelta (puro, testato)
+  car-model.ts              materiali, helper geometrici, modello originale e dispatcher delle carrozzerie
+  car-variants.ts           specifiche e geometria procedurale delle sette carrozzerie aggiuntive
   deformation.ts            funzione pura di ammaccatura plastica (testata)
   fracture.ts               frammentazione griglie in schegge (testata)
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
@@ -78,6 +80,7 @@ tests/wall-scrape.test.ts   test unitari su strisciamento contro i muretti
 tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
+tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento dei modelli auto
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
 
@@ -347,6 +350,55 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - Il gioco è pensato per desktop con tastiera e smartphone Android in orizzontale.
   Non introdurre dipendenze mobile senza richiesta.
 
+### Modelli auto
+
+- Il catalogo è in `car-models.ts` (`CAR_MODEL_IDS`, `CAR_MODELS`, `parseCarModel`,
+  `cycleCarModel`), puro e coperto da `tests/car-models.test.ts`. I modelli sono
+  `originale` (STRADALE), `gt3` (GT3 CORSA), `lambo` (TORO V12), `ferrari` (ROSSA GT),
+  `m3` (M-SPORT), `panda` (PANDA 4X4), `porsche` (TARGA GT) e `gclass` (GELÄNDE).
+  Nomi e descrizioni sono originali, in italiano, senza marchi reali. La scelta del
+  giocatore è salvata in `otto.car.v1`.
+- Il selettore `AUTO` è in menu e pausa (`index.html`, `.car-picker`/`.car-btn`,
+  `GameUI.setCarModel`). In menu cambia subito l'anteprima 3D; in pausa o in gara
+  `Game.setCarModel()` ricrea l'auto del giocatore con lo stesso telaio, preservando
+  posizione e velocità, riparandola, rimuovendo i suoi detriti
+  (`DebrisSystem.removeBySourcePrefix`) e aggiornando `carColliderZones` e `cars[0]`.
+  `Car.dispose()` libera geometrie/materiali unici e rimuove il rigid body. Non
+  ricreare l'auto senza questa pulizia: gli handle dei collider Rapier possono essere
+  riutilizzati.
+- Tutti i modelli condividono fisica, collider, masse, sospensioni e `WHEEL_SPECS`:
+  non differenziare prestazioni o collisioni per modello senza richiesta esplicita.
+  `WheelVisual.outset` è solo visivo (usato dalle carrozzerie larghe o rialzate) e
+  viene sommato a `spec.connection.x` in `Car.updateWheelVisuals()`.
+- Ogni carrozzeria (originale in `car-model.ts`, varianti in `car-variants.ts`) deve
+  esporre gli stessi id di pannelli (`hood`, `frontBumper`, `fender-sx/dx`,
+  `door-sx/dx`, `quarter-sx/dx`, `roof`, `rearDeck`, `rearBumper`), vetri
+  (`windshield`, `rearGlass`, `sideGlass-sx/dx`) e parti con prefissi `headlight`,
+  `taillight`, `mirror`, più un pezzo hero staccabile (alettone, spoiler o ruota di
+  scorta). `Car.getDamagePips()`, `applyLocalImpact()` e `repair()` cercano questi id:
+  non rinominarli per una sola variante.
+- Le varianti usano `buildVariantCar()` con `VariantKit` (materiali, griglie,
+  pannelli, primitive, merge) e specifiche in `VARIANTS`. Lo stile è parametrico:
+  profili `Profile` lungo z per larghezze/altezze, pannelli a griglia continua,
+  vetri ricavati dagli stessi profili, dettagli statici accumulati in `staticBatches`
+  per materiale. Le ruote delle varianti vanno aggiunte al gruppo auto in
+  `buildVariantCar()` (non basta costruirle). I vetri laterali usano
+  `sideGlass` con `pillars` per i montanti intermedi; le utilitarie/SUV riempiono
+  anche il vano posteriore dietro il lunotto (`cabinFill`).
+- `Car.applyLocalImpact()` non deve più clampare l'altezza a 0,7: i modelli alti
+  arrivano oltre 1,1 m. La scelta del tetto usa `panel.bbox.min.y` invece di una
+  soglia fissa, altrimenti SUV e utilitarie non ricevono danni coerenti dall'alto.
+- `Game` assegna alle rivali cinque carrozzerie diverse tramite `RivalProfile.model`
+  (M-SPORT, TORO V12, PANDA 4X4, ROSSA GT, TARGA GT) mantenendo colori e profili di
+  guida invariati. Tutte le auto condividono lo stesso `createCarVisual()` con
+  verniciatura esplicita; non rimuovere la vernice delle rivali.
+- Collaudo: `__otto.setCarModel(id)` e `__otto.state().carModel/carName` permettono
+  di cambiare e verificare il modello anche in gara. Controllare almeno: anteprima in
+  menu, cambio da pausa senza teletrasporto, urto laterale con deformazione/stacco
+  su una variante, luci notturne (`headlightBeams`), nessun NaN nelle geometrie e
+  nessun errore console passando per tutti gli otto modelli. Su touch la striscia
+  `.car-picker-track` scorre in orizzontale; non reintrodurre blur sui pulsanti.
+
 ### Input e touch
 
 - `InputController` fonde tastiera e stato touch (`setTouchState` /
@@ -428,7 +480,8 @@ I test coprono deformazione plastica (`applyDent`), frattura (`generateShards`,
 progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrità
 (`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`),
 countdown di partenza (`tests/countdown.test.ts`), orbita touch della telecamera
-(`tests/camera-look.test.ts`) e strisciamento sui muretti (`tests/wall-scrape.test.ts`).
+(`tests/camera-look.test.ts`), strisciamento sui muretti (`tests/wall-scrape.test.ts`)
+e catalogo dei modelli auto (`tests/car-models.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser
@@ -442,6 +495,7 @@ __otto.input({ throttle: 1, brake: 0, steer: 0, handbrake: false })
 __otto.pause(); __otto.resume(); __otto.recover()
 __otto.setQuality("high"); __otto.setQuality("low")
 __otto.setWeather("night")                      // "sun" | "night" | "rain"
+__otto.setCarModel("gt3")                       // "originale" | "gt3" | "lambo" | "ferrari" | "m3" | "panda" | "porsche" | "gclass"
 __otto.skipCountdown()                          // salta il 3-2-1 e dà subito il via
 __otto.setSlowMo(false)                         // disattiva/riattiva il rallentatore
 __otto.setTouchControls(true)                   // forza/disattiva l'interfaccia touch
@@ -509,6 +563,15 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
     incollata al muro, slittare lungo esso con yaw stabile e perdere velocità in modo
     graduale (ancora ~60 km/h dopo 2,5 s), continuando a generare danno/scintille.
     Oltre ~15° l'assist non interviene e l'urto resta gestito dalla fisica normale.
+15. Modelli auto: selettore `AUTO` in menu e pausa con tutte le otto carrozzerie
+    visibili (su touch la striscia scorre in orizzontale), anteprima 3D aggiornata
+    subito in menu, scelta persistente dopo il ricaricamento e descrizione coerente.
+    Le rivali in griglia mostrano cinque carrozzerie diverse. Cambiando auto da pausa
+    l'auto resta nella stessa posizione e velocità, viene riparata e non compaiono
+    errori o detriti della carrozzeria precedente. Su tutte le varianti fari, luci
+    posteriori, notte/pioggia, urti laterali/frontali, distacchi e riparazione
+    funzionano; su PANDA 4X4 e GELÄNDE il tetto e i vetri alti vengono colpiti in modo
+    coerente.
 
 ## Convenzioni di stile
 
