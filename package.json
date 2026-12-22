@@ -2,6 +2,7 @@
   "name": "otto-crash-circuit",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "yarn@1.22.22",
   "type": "module",
   "description": "OTTO — un gioco di guida 3D con incidenti deformabili e regia cinematografica.",
   "scripts": {
