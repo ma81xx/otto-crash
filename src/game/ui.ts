@@ -1,8 +1,8 @@
 import type { FullscreenState } from "./fullscreen";
-import { RACE_LAPS } from "./race";
 import { clamp01, formatTime, padScore } from "./math";
 import { isWeatherMode, type WeatherMode } from "./weather";
 import { CAR_MODELS, isCarModelId, type CarModelId } from "./car-models";
+import { isTrackId, type TrackId } from "./track-defs";
 
 export type QualityLevel = "high" | "low";
 
@@ -12,6 +12,7 @@ export interface UIHandlers {
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
   onWeather: (weather: WeatherMode) => void;
+  onTrack: (track: TrackId) => void;
   onCarModel: (model: CarModelId) => void;
   onAudioToggle: () => void;
   onSlowMoToggle: () => void;
@@ -49,6 +50,7 @@ export interface RaceOverData {
   time: number;
   score: number;
   winnerName: string | null;
+  laps: number;
 }
 
 export interface CinemaCaption {
@@ -125,7 +127,10 @@ export class GameUI {
   private weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-weather]"));
   private carButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".car-btn[data-car-model]"));
   private carNotes = Array.from(document.querySelectorAll<HTMLElement>(".car-picker-note"));
+  private trackButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".track-btn[data-track]"));
+  private trackNotes = Array.from(document.querySelectorAll<HTMLElement>(".track-picker-note"));
   private carModel: CarModelId = "originale";
+  private trackId: TrackId = "otto";
   private quality: QualityLevel = "low";
   private lastHud: Record<string, string | number> = {};
   private toastTimeout: number | null = null;
@@ -145,6 +150,12 @@ export class GameUI {
       btn.addEventListener("click", () => {
         const w = btn.dataset.weather;
         if (isWeatherMode(w)) handlers.onWeather(w);
+      });
+    }
+    for (const btn of this.trackButtons) {
+      btn.addEventListener("click", () => {
+        const track = btn.dataset.track;
+        if (isTrackId(track)) handlers.onTrack(track);
       });
     }
     for (const btn of this.carButtons) {
@@ -217,7 +228,7 @@ export class GameUI {
   showRaceOver(data: RaceOverData): void {
     this.raceTitle.textContent = data.winner ? "HAI VINTO!" : "GARA FINITA";
     this.raceSubtitle.textContent = data.winner
-      ? `Hai completato gli ${RACE_LAPS} giri in testa al crash derby.`
+      ? `Hai completato ${data.laps} giri in testa al crash derby.`
       : `${data.winnerName ?? "Un avversario"} ha tagliato il traguardo per primo. Chiudi in P${data.position}.`;
     this.raceFinalPosition.textContent = `P${data.position} / ${data.total}`;
     this.raceTime.textContent = formatTime(data.time);
@@ -307,6 +318,21 @@ export class GameUI {
 
   getCarModel(): CarModelId {
     return this.carModel;
+  }
+
+  /** Evidenzia il tracciato scelto e aggiorna la scheda con lunghezza e giri. */
+  setTrack(track: TrackId, note: string): void {
+    this.trackId = track;
+    for (const btn of this.trackButtons) {
+      const active = btn.dataset.track === track;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+    for (const el of this.trackNotes) el.textContent = note;
+  }
+
+  getTrack(): TrackId {
+    return this.trackId;
   }
 
   setWeather(weather: WeatherMode): void {

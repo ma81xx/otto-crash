@@ -108,7 +108,7 @@ const WHEEL_SPECS: WheelSpec[] = [
 const SUSPENSION_REST = 0.2;
 const SUSPENSION_TRAVEL = 0.24;
 const SPAWN_HEIGHT = 0.6;
-const HEADLIGHT_PROJECTION_Y = 0.06;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const RAY_GROUPS = interactionGroups(COLLISION.WORLD, COLLISION.WORLD);
 const GEAR_LIMITS_KMH = [42, 74, 112, 155, 205, 262];
 
@@ -172,6 +172,9 @@ export class Car {
   private tmpV1 = new THREE.Vector3();
   private tmpV2 = new THREE.Vector3();
   private tmpQ = new THREE.Quaternion();
+  private tmpRoadRight = new THREE.Vector3();
+  private tmpRoadUp = new THREE.Vector3();
+  private tmpRoadMat = new THREE.Matrix4();
 
   constructor(
     private readonly scene: THREE.Scene,
@@ -227,9 +230,12 @@ export class Car {
       this.colliderZones.set(col.handle, zone);
       return col;
     };
-    makeCollider([0.88, 0.25, 0.62], [0, -0.1, 1.45], 340, "front");
-    makeCollider([0.93, 0.32, 1.02], [0, -0.1, 0], 440, "mid");
-    makeCollider([0.88, 0.25, 0.62], [0, -0.1, -1.5], 320, "rear");
+    // Il fondo dei collider sta ~18 cm sopra l'asfalto a riposo: evita che in appoggio
+    // (dosso, staccata decisa o pista in pendenza) il telaio "aragni" sull'asfalto e
+    // generi contatti fantasma che fanno sbandare l'auto.
+    makeCollider([0.88, 0.25, 0.62], [0, -0.02, 1.45], 340, "front");
+    makeCollider([0.93, 0.32, 1.02], [0, -0.02, 0], 440, "mid");
+    makeCollider([0.88, 0.25, 0.62], [0, -0.02, -1.5], 320, "rear");
 
     this.vehicle = this.world.createVehicleController(this.body);
     this.vehicle.indexUpAxis = 1;
@@ -382,13 +388,57 @@ export class Car {
     this.syncHeadlightProjection();
   }
 
-  /** Proiezione fari piatta sull'asfalto: segue solo posizione orizzontale e yaw dell'auto. */
+  /**
+   * Proiezione fari appoggiata all'asfalto: segue quota e pendenza della pista,
+   * ma non beccheggio e rollio della carrozzeria (frenate e sospensioni).
+   */
   private syncHeadlightProjection(): void {
     const t = this.body.translation();
     const forward = this.forwardVector(this.tmpV1);
+    let groundY = t.y - 0.46;
+    let count = 0;
+    let sumY = 0;
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    let fc = 0;
+    let rx = 0;
+    let ry = 0;
+    let rz = 0;
+    let rc = 0;
+    for (let i = 0; i < WHEEL_SPECS.length; i++) {
+      if (!this.vehicle.wheelIsInContact(i)) continue;
+      const cp = this.vehicle.wheelContactPoint(i);
+      if (!cp) continue;
+      count++;
+      sumY += cp.y;
+      if (WHEEL_SPECS[i].isFront) {
+        fx += cp.x;
+        fy += cp.y;
+        fz += cp.z;
+        fc++;
+      } else {
+        rx += cp.x;
+        ry += cp.y;
+        rz += cp.z;
+        rc++;
+      }
+    }
+    if (count > 0) groundY = sumY / count + 0.06;
+    if (fc > 0 && rc > 0) {
+      const slopeForward = this.tmpV2.set(fx / fc - rx / rc, fy / fc - ry / rc, fz / fc - rz / rc);
+      if (slopeForward.lengthSq() > 0.25) forward.copy(slopeForward).normalize();
+    }
+    const right = this.tmpRoadRight.crossVectors(WORLD_UP, forward);
+    if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+    else right.normalize();
+    const up = this.tmpRoadUp.crossVectors(forward, right).normalize();
+    const quaternion = this.tmpQ.setFromRotationMatrix(
+      this.tmpRoadMat.makeBasis(right, up, forward),
+    );
     const mesh = this.visual.headlightBeams;
-    mesh.position.set(t.x, HEADLIGHT_PROJECTION_Y, t.z);
-    mesh.rotation.set(0, Math.atan2(forward.x, forward.z), 0);
+    mesh.position.set(t.x, groundY, t.z);
+    mesh.quaternion.copy(quaternion);
   }
 
   private updateWheelVisuals(dt: number, input: CarInput): void {
@@ -1169,7 +1219,14 @@ export class Car {
     const p = frame.pos.clone().addScaledVector(frame.up, SPAWN_HEIGHT);
     this.body.setTranslation({ x: p.x, y: p.y, z: p.z }, true);
     this.body.setRotation({ x: frame.quaternion.x, y: frame.quaternion.y, z: frame.quaternion.z, w: frame.quaternion.w }, true);
-    this.body.setLinvel({ x: frame.forward.x * velocityAlong, y: 0, z: frame.forward.z * velocityAlong }, true);
+    this.body.setLinvel(
+      {
+        x: frame.forward.x * velocityAlong,
+        y: frame.forward.y * velocityAlong,
+        z: frame.forward.z * velocityAlong,
+      },
+      true,
+    );
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.body.resetForces(true);
     this.body.resetTorques(true);

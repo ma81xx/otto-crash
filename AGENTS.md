@@ -48,7 +48,9 @@ src/game/
   race.ts                   giri di gara, progresso continuo e classifica (testata)
   countdown.ts              fasi e tempi del countdown di partenza (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                  circuito a otto piatto, incrocio a raso, barriere, gantry, collider, pozze
+  track.ts                  costruzione pista da profilo: asfalto, cordoli, barriere, gantry, terrapieno, pozze
+  track-defs.ts             catalogo tracciati (otto, GP Vallata), dimensioni, griglia, checkpoint, giri (puro)
+  track-shape.ts            centrolinea, quota, curvatura e validazioni geometriche dei tracciati (puro)
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
   weather.ts                tipi/configurazioni meteo e budget pioggia/spruzzi (testata)
   car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri, spruzzi
@@ -82,6 +84,7 @@ tests/weather.test.ts       test unitari su meteo, budget pioggia e spruzzi
 tests/countdown.test.ts     test unitari su fasi e tempi del countdown di partenza
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento dei modelli auto
+tests/tracks.test.ts        test unitari su catalogo, geometria, pendenze e giri dei tracciati
 tests/pwa.test.ts           test unitari su URL versionato e reload del service worker
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
@@ -144,7 +147,25 @@ docs/screenshots/           screenshot usati nel README (versionati)
 
 ### Crash derby, griglia e IA
 
-- La pista è piatta e i due rami dell'otto si incrociano a raso al centro
+- Ci sono due tracciati in `track-defs.ts`: `otto` (piatto, 8 giri, incrocio a raso) e `gp`
+  (anello chiuso di ~1,2 km, 5 giri, salite/discese fino a ~5,8 m, pendenza max ~4,5%, niente
+  incroci). Griglia, checkpoint, giri, larghezze e `elevated` arrivano dal profilo: non
+  riportare `Game`, `AI`, `Track` o `Environment` a costanti globali del solo otto. Il GP
+  deve restare senza auto-intersezioni, con raggio minimo ≥ 24 m, partenza/griglia in piano,
+  pendenza ≤ 5% e curvatura verticale ≤ 0,0011 1/m (raccordi ampi: dossi stretti fanno
+  toccare il fondo e sbandare), e spazio per il terrapieno; `tests/tracks.test.ts` verifica
+  questi vincoli. I collider telaio dell'auto stanno ~18 cm sopra l'asfalto a riposo per
+  evitare contatti fantasma con la strada in appoggio: non riabbassarli a -0,1 senza
+  ricollaudare frenate e saliscendi. `Track` orienta
+  muri, gantry e pozze sulla pendenza, costruisce il terrapieno erboso e `groundHeightNear`
+  restituisce la quota reale. L'IA passa `track.grades` a `cornerEntrySpeedLimit` (in discesa
+  stacca prima). La scelta pista è nel menu e nella pausa, salvata in `otto.track.v1`;
+  `Game.setTrack()` ricrea mondo, pista, ambiente, auto e regia liberando le risorse
+  precedenti. Dal menu aggiorna l'anteprima; dalla pausa chiude la pausa, riparte in
+  `"playing"` e chiama `resetSession()` (countdown e griglia del nuovo tracciato). In gara
+  il cambio è rifiutato. I migliori giri sono per pista (`otto.bestLap.v1` per l'otto,
+  `otto.bestLap.<id>.v1` per le altre).
+- I due rami dell'otto si incrociano a raso al centro
   (`TRACK.CROSSING_US` = 0.25 e 0.75). Non reintrodurre il cavalcavia: barriere,
   cordoli, linee, ghiaia e collider dei muri vanno aperti attorno a
   `TRACK.CROSSING_CLEAR_RADIUS`; le piastre d'asfalto coprono la sovrapposizione dei
@@ -185,14 +206,15 @@ docs/screenshots/           screenshot usati nel README (versionati)
   non chiamare `fixedUpdate()`: niente fisica, input ignorato, recupero manuale rifiutato,
   marker delle rivali nascosti fino a `countdownPhase === "done"`. Non spostare l'avvio
   del cronometro prima del verde.
-- Gara: `race.ts` definisce `RACE_LAPS = 8`, `RaceTracker`, `registerStartLineCrossing`,
+- Gara: `race.ts` definisce `RACE_LAPS = 8` (default), `RaceTracker` con `targetLaps` per
+  tracciato (`createRaceTracker(laps)`), `registerStartLineCrossing`,
   `raceProgress` e `computeRacePositions` (puri, testati in `tests/race.test.ts`).
   Il primo passaggio in avanti sulla linea (u 0.99→0.01) avvia il giro 1 senza
   completarlo; i successivi completano un giro. Servono quindi 9 passaggi per
-  completare 8 giri. Sia il giocatore (`Game.playerRace`) sia ogni `AIDriver`
+  completare `track.raceLaps` giri. Sia il giocatore (`Game.playerRace`) sia ogni `AIDriver`
   (`raceTracker`) usano lo stesso schema. `Game.updateProgress()` registra il
   passaggio del giocatore, `AIDriver.update()` quello delle rivali.
-- `Game.checkRaceFinish()` termina la gara al primo che completa gli 8 giri:
+- `Game.checkRaceFinish()` termina la gara al primo che completa i giri del tracciato:
   `Game.finishRace(winnerIndex)` passa allo stato `"finished"`, ferma fisica/audio,
   calcola le posizioni e mostra `#race-over` (`GameUI.showRaceOver`). Da lì
   `restartFromRace()` (pulsante `#race-restart-btn` o Invio) riavvia dalla griglia.
@@ -552,7 +574,7 @@ Casi di regressione da controllare dopo modifiche a fisica/danni/camera:
 9. Rallentatore: toggle in menu/pausa persistente; da spento nessun crash attiva
    cinema o timeScale < 1; da acceso le soglie ridotte evitano regie sui urti lievi.
 10. Gara: marker con posizione e barra integrità sopra ogni rivale, `POS x/6` nel
-    timer, prima auto sugli 8 giri che chiude la gara con overlay e `NUOVA GARA`.
+    timer, prima auto sui giri previsti (8 otto, 5 GP) che chiude la gara con overlay e `NUOVA GARA`.
     Auto con integrità ridotta vanno più lentamente (giocatore e rivali); con
     integrità 0% non accelerano più e non recuperano.
 11. Meteo: `SOLE` identico a prima; `NOTTE` con fari accesi su tutte le auto, lampioni

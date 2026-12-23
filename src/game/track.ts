@@ -7,7 +7,13 @@ import {
   createBannerTexture,
   createCheckerTexture,
   createGravelTexture,
+  createGrassTexture,
 } from "./textures";
+import { TRACK, type TrackDef } from "./track-defs";
+import { buildTrackShape, type ShapePoint } from "./track-shape";
+
+export { TRACK } from "./track-defs";
+export type { TrackDef, TrackId } from "./track-defs";
 
 const PUDDLE_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -63,23 +69,6 @@ export function interactionGroups(membership: number, filter: number): number {
   return ((membership << 16) | filter) >>> 0;
 }
 
-export const TRACK = {
-  A: 72,
-  B: 48,
-  SAMPLES: 640,
-  HALF_WIDTH: 7.4,
-  KERB_WIDTH: 0.8,
-  WALL_OFFSET: 9.6,
-  WALL_THICKNESS: 0.26,
-  WALL_LOWER: 0.6,
-  WALL_UPPER: 0.28,
-  SPAWN_U: 0.96,
-  START_U: 0,
-  CP_US: [0.125, 0.375, 0.625, 0.875] as const,
-  CROSSING_US: [0.25, 0.75] as const,
-  CROSSING_CLEAR_RADIUS: 14,
-} as const;
-
 export type StaticSurface = "road" | "wall" | "pillar";
 export type StartLightState = "off" | "red" | "green";
 
@@ -120,29 +109,30 @@ export function rawTrackPoint(u: number, target = new THREE.Vector3()): THREE.Ve
   return target.set(TRACK.A * Math.cos(a), 0, TRACK.B * Math.sin(2 * a));
 }
 
-/** Zona dell'incrocio centrale in cui si aprono barriere, cordoli e segnaletica. */
-function nearCrossing(pos: THREE.Vector3, extra = 0): boolean {
-  const r = TRACK.CROSSING_CLEAR_RADIUS + extra;
+/** Zona dell'incrocio in cui si aprono barriere, cordoli e segnaletica (solo circuito otto). */
+function nearCrossing(pos: THREE.Vector3, def: TrackDef, extra = 0): boolean {
+  if (def.crossingUs.length === 0) return false;
+  const r = def.crossingClearRadius + extra;
   return pos.x * pos.x + pos.z * pos.z < r * r;
 }
 
-function buildSamples(): {
+function buildSamples(def: TrackDef): {
   samples: TrackSample[];
   length: number;
   curvature: Float32Array;
   signedCurvature: Float32Array;
 } {
-  const n = TRACK.SAMPLES;
-  const p = new THREE.Vector3();
-  const pNext = new THREE.Vector3();
-  const pPrev = new THREE.Vector3();
+  const n = def.samples;
+  const shape = buildTrackShape(def);
+  const points: ShapePoint[] = shape.points;
+  const at = (i: number) => points[((i % n) + n) % n];
   const raw: TrackSample[] = [];
   for (let i = 0; i < n; i++) {
-    const u = i / n;
-    rawTrackPoint(u, p);
-    rawTrackPoint(u + 1 / n, pNext);
-    rawTrackPoint(u - 1 / n, pPrev);
-    const forward = pNext.clone().sub(pPrev).normalize();
+    const p = at(i);
+    const pNext = at(i + 1);
+    const pPrev = at(i - 1);
+    const pos = new THREE.Vector3(p.x, p.y, p.z);
+    const forward = new THREE.Vector3(pNext.x - pPrev.x, pNext.y - pPrev.y, pNext.z - pPrev.z).normalize();
     const right = new THREE.Vector3().crossVectors(UP, forward).normalize();
     const up = new THREE.Vector3().crossVectors(forward, right).normalize();
     const quaternion = new THREE.Quaternion().setFromRotationMatrix(
@@ -151,8 +141,8 @@ function buildSamples(): {
     const yaw = Math.atan2(forward.x, forward.z);
     raw.push({
       index: i,
-      u,
-      pos: p.clone(),
+      u: i / n,
+      pos,
       forward,
       right,
       up,
@@ -168,25 +158,12 @@ function buildSamples(): {
     const b = raw[(i + 1) % n].pos;
     dist += a.distanceTo(b);
   }
-
-  // Curvatura (1/m) per campione: serve alla guida autonoma delle rivali.
-  // signedCurvature è positiva quando la tangente ruota verso +right (interno curva).
-  const curvature = new Float32Array(n);
-  const signedCurvature = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = raw[(i - 2 + n) % n].forward;
-    const b = raw[(i + 2) % n].forward;
-    const dot = Math.min(1, Math.max(-1, a.x * b.x + a.z * b.z));
-    let span = 0;
-    for (let k = -2; k < 2; k++) {
-      span += raw[(i + k + n) % n].pos.distanceTo(raw[(i + k + 1 + n) % n].pos);
-    }
-    const magnitude = Math.acos(dot) / Math.max(0.001, span);
-    curvature[i] = magnitude;
-    const crossY = a.z * b.x - a.x * b.z;
-    signedCurvature[i] = (crossY >= 0 ? 1 : -1) * magnitude;
-  }
-  return { samples: raw, length: dist, curvature, signedCurvature };
+  return {
+    samples: raw,
+    length: shape.length,
+    curvature: shape.curvature,
+    signedCurvature: shape.signedCurvature,
+  };
 }
 
 function buildRibbonGeometry(
@@ -257,7 +234,13 @@ function buildColliderRibbon(samples: TrackSample[], halfWidth: number) {
   return { positions, indices: new Uint32Array(indices) };
 }
 
-function buildKerbGeometry(samples: TrackSample[], side: 1 | -1, inner: number, outer: number): THREE.BufferGeometry {
+function buildKerbGeometry(
+  samples: TrackSample[],
+  side: 1 | -1,
+  inner: number,
+  outer: number,
+  def: TrackDef,
+): THREE.BufferGeometry {
   const n = samples.length;
   const block = 4; // campioni per blocco di colore (~4 m)
   const positions: number[] = [];
@@ -272,7 +255,7 @@ function buildKerbGeometry(samples: TrackSample[], side: 1 | -1, inner: number, 
     if (end - start < 1) break;
     let openCrossing = false;
     for (let k = 0; k <= block; k++) {
-      if (nearCrossing(samples[(start + k) % n].pos)) openCrossing = true;
+      if (nearCrossing(samples[(start + k) % n].pos, def)) openCrossing = true;
     }
     if (openCrossing) continue;
     const isRed = Math.floor(start / block) % 2 === 0;
@@ -306,7 +289,12 @@ function buildKerbGeometry(samples: TrackSample[], side: 1 | -1, inner: number, 
   return geo;
 }
 
-function buildDashedLineGeometry(samples: TrackSample[], halfWidth: number, yOff: number): THREE.BufferGeometry {
+function buildDashedLineGeometry(
+  samples: TrackSample[],
+  halfWidth: number,
+  yOff: number,
+  def: TrackDef,
+): THREE.BufferGeometry {
   const n = samples.length;
   const positions: number[] = [];
   const indices: number[] = [];
@@ -315,7 +303,7 @@ function buildDashedLineGeometry(samples: TrackSample[], halfWidth: number, yOff
   for (let start = 0; start < n; start += dashSamples + gapSamples) {
     let openCrossing = false;
     for (let k = 0; k <= dashSamples; k++) {
-      if (nearCrossing(samples[(start + k) % n].pos)) openCrossing = true;
+      if (nearCrossing(samples[(start + k) % n].pos, def)) openCrossing = true;
     }
     if (openCrossing) continue;
     const base = positions.length / 3;
@@ -343,7 +331,7 @@ function buildDashedLineGeometry(samples: TrackSample[], halfWidth: number, yOff
 }
 
 /** Muro continuo con fascia superiore a strisce alternate. */
-function buildBarrierGeometry(samples: TrackSample[]): THREE.BufferGeometry {
+function buildBarrierGeometry(samples: TrackSample[], def: TrackDef): THREE.BufferGeometry {
   const n = samples.length;
   const positions: number[] = [];
   const colors: number[] = [];
@@ -352,9 +340,9 @@ function buildBarrierGeometry(samples: TrackSample[]): THREE.BufferGeometry {
   const dark = new THREE.Color(0x2f3442);
   const stripeA = new THREE.Color(0xff5b1f);
   const stripeB = new THREE.Color(0xf2eadb);
-  const totalH = TRACK.WALL_LOWER + TRACK.WALL_UPPER;
-  const inner = TRACK.WALL_OFFSET;
-  const outer = TRACK.WALL_OFFSET + TRACK.WALL_THICKNESS;
+  const totalH = def.wallLower + def.wallUpper;
+  const inner = def.wallOffset;
+  const outer = def.wallOffset + def.wallThickness;
   const block = 4;
 
   const pushQuad = (
@@ -377,22 +365,22 @@ function buildBarrierGeometry(samples: TrackSample[]): THREE.BufferGeometry {
     for (let i = 0; i < n; i++) {
       const s0 = samples[i];
       const s1 = samples[(i + 1) % n];
-      if (nearCrossing(s0.pos) || nearCrossing(s1.pos)) continue;
+      if (nearCrossing(s0.pos, def) || nearCrossing(s1.pos, def)) continue;
       const stripe = Math.floor(i / block) % 2 === 0 ? stripeA : stripeB;
       const a0 = side * inner;
       const b0 = side * outer;
 
       const ib0 = [s0.pos.x + s0.right.x * a0, s0.pos.y, s0.pos.z + s0.right.z * a0];
       const ib1 = [s1.pos.x + s1.right.x * a0, s1.pos.y, s1.pos.z + s1.right.z * a0];
-      const il0 = [s0.pos.x + s0.right.x * a0, s0.pos.y + TRACK.WALL_LOWER, s0.pos.z + s0.right.z * a0];
-      const il1 = [s1.pos.x + s1.right.x * a0, s1.pos.y + TRACK.WALL_LOWER, s1.pos.z + s1.right.z * a0];
+      const il0 = [s0.pos.x + s0.right.x * a0, s0.pos.y + def.wallLower, s0.pos.z + s0.right.z * a0];
+      const il1 = [s1.pos.x + s1.right.x * a0, s1.pos.y + def.wallLower, s1.pos.z + s1.right.z * a0];
       const it0 = [ib0[0], s0.pos.y + totalH, ib0[2]];
       const it1 = [ib1[0], s1.pos.y + totalH, ib1[2]];
 
       const ob0 = [s0.pos.x + s0.right.x * b0, s0.pos.y, s0.pos.z + s0.right.z * b0];
       const ob1 = [s1.pos.x + s1.right.x * b0, s1.pos.y, s1.pos.z + s1.right.z * b0];
-      const ol0 = [ob0[0], s0.pos.y + TRACK.WALL_LOWER, ob0[2]];
-      const ol1 = [ob1[0], s1.pos.y + TRACK.WALL_LOWER, ob1[2]];
+      const ol0 = [ob0[0], s0.pos.y + def.wallLower, ob0[2]];
+      const ol1 = [ob1[0], s1.pos.y + def.wallLower, ob1[2]];
       const ot0 = [ob0[0], s0.pos.y + totalH, ob0[2]];
       const ot1 = [ob1[0], s1.pos.y + totalH, ob1[2]];
 
@@ -420,6 +408,8 @@ export class Track {
   readonly length: number;
   readonly curvature: Float32Array;
   readonly signedCurvature: Float32Array;
+  /** Pendenza longitudinale per campione: componente y della tangente (+ salita). */
+  readonly grades: Float32Array;
   readonly group = new THREE.Group();
   readonly staticSurfaces = new Map<number, StaticSurface>();
 
@@ -437,20 +427,52 @@ export class Track {
   constructor(
     private readonly scene: THREE.Scene,
     private readonly world: RAPIER.World,
+    readonly def: TrackDef,
   ) {
-    const built = buildSamples();
+    const built = buildSamples(def);
     this.samples = built.samples;
     this.length = built.length;
     this.curvature = built.curvature;
     this.signedCurvature = built.signedCurvature;
+    this.grades = new Float32Array(built.samples.length);
+    for (let i = 0; i < built.samples.length; i++) this.grades[i] = built.samples[i].forward.y;
     this.group.name = "track";
 
     this.buildRoad();
+    if (def.elevated) this.buildEmbankment();
     this.buildKerbsAndLines();
     this.buildBarriers();
     this.buildStartGantry();
     this.buildPuddles();
     scene.add(this.group);
+  }
+
+  get halfWidth(): number {
+    return this.def.halfWidth;
+  }
+
+  get kerbWidth(): number {
+    return this.def.kerbWidth;
+  }
+
+  get wallOffset(): number {
+    return this.def.wallOffset;
+  }
+
+  get wallThickness(): number {
+    return this.def.wallThickness;
+  }
+
+  get spawnU(): number {
+    return this.def.spawnU;
+  }
+
+  get startU(): number {
+    return this.def.startU;
+  }
+
+  get raceLaps(): number {
+    return this.def.raceLaps;
   }
 
   private registerStaticCollider(collider: RAPIER.Collider, surface: StaticSurface): void {
@@ -492,8 +514,8 @@ export class Track {
     this.roadMat = mat;
     const geo = buildRibbonGeometry(
       this.samples,
-      -TRACK.HALF_WIDTH,
-      TRACK.HALF_WIDTH,
+      -this.def.halfWidth,
+      this.def.halfWidth,
       0,
       2.4,
       6.8,
@@ -505,10 +527,10 @@ export class Track {
 
     // Raccordo dell'incrocio: due piastre di asfalto appena sopra il piano stradale
     // coprono la sovrapposizione dei due nastri senza z-fighting.
-    for (let k = 0; k < TRACK.CROSSING_US.length; k++) {
-      const u = TRACK.CROSSING_US[k];
+    for (let k = 0; k < this.def.crossingUs.length; k++) {
+      const u = this.def.crossingUs[k];
       const length = 23;
-      const patchGeo = new THREE.PlaneGeometry(TRACK.HALF_WIDTH * 2, length);
+      const patchGeo = new THREE.PlaneGeometry(this.def.halfWidth * 2, length);
       const uv = patchGeo.getAttribute("uv") as THREE.BufferAttribute;
       for (let j = 0; j < uv.count; j++) {
         uv.setXY(j, uv.getX(j) * 2.4, uv.getY(j) * (length / 6.8));
@@ -517,7 +539,7 @@ export class Track {
       patchGeo.rotateX(-Math.PI / 2);
       const patch = new THREE.Mesh(patchGeo, mat);
       const frame = this.frameAtU(u);
-      patch.position.set(frame.pos.x, 0.012 + k * 0.004, frame.pos.z);
+      patch.position.set(frame.pos.x, frame.pos.y + 0.012 + k * 0.004, frame.pos.z);
       patch.quaternion.copy(frame.quaternion);
       patch.receiveShadow = true;
       this.group.add(patch);
@@ -531,8 +553,8 @@ export class Track {
     });
     this.gravelMat = gravelMat;
     for (const side of [-1, 1] as const) {
-      const inner = side * (TRACK.HALF_WIDTH + TRACK.KERB_WIDTH + 0.03);
-      const outer = side * (TRACK.WALL_OFFSET - 0.01);
+      const inner = side * (this.def.halfWidth + this.def.kerbWidth + 0.03);
+      const outer = side * (this.def.wallOffset - 0.01);
       const ribbon = buildRibbonGeometry(
         this.samples,
         Math.min(inner, outer),
@@ -540,20 +562,73 @@ export class Track {
         0.008,
         1.2,
         2.4,
-        (a, b) => !nearCrossing(a.pos, 1.5) && !nearCrossing(b.pos, 1.5),
+        (a, b) => !nearCrossing(a.pos, this.def, 1.5) && !nearCrossing(b.pos, this.def, 1.5),
       );
       const mesh = new THREE.Mesh(ribbon, gravelMat);
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
 
-    const collider = buildColliderRibbon(this.samples, TRACK.WALL_OFFSET - 0.02);
+    const collider = buildColliderRibbon(this.samples, this.def.wallOffset - 0.02);
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const colliderDesc = RAPIER.ColliderDesc.trimesh(collider.positions, collider.indices)
       .setFriction(1.12)
       .setRestitution(0.015);
     const col = this.world.createCollider(colliderDesc, body);
     this.registerStaticCollider(col, "road");
+  }
+
+  /** Terrapieno erboso attorno ai tratti in quota, così la pista non sembra sospesa. */
+  private buildEmbankment(): void {
+    const n = this.samples.length;
+    const startLat = this.def.wallOffset + this.def.wallThickness;
+    const lateral = [startLat, startLat + 0.9, startLat + 4.5, startLat + 12.0];
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    for (const side of [-1, 1] as const) {
+      const base = positions.length / 3;
+      for (let i = 0; i <= n; i++) {
+        const s = this.samples[i % n];
+        const along = i === n ? this.length : s.distance;
+        for (let r = 0; r < lateral.length; r++) {
+          const off = side * lateral[r];
+          let y: number;
+          if (r === 0) y = s.pos.y - 0.02;
+          else if (r === 1) y = s.pos.y - 0.08;
+          else if (r === 2) y = -0.07 + Math.max(0, s.pos.y) * 0.4;
+          else y = -0.07;
+          positions.push(s.pos.x + s.right.x * off, y, s.pos.z + s.right.z * off);
+          uvs.push((r / (lateral.length - 1)) * 4, along / 5.5);
+        }
+        if (i < n) {
+          for (let r = 0; r < lateral.length - 1; r++) {
+            const a = base + i * lateral.length + r;
+            const b = a + 1;
+            const c = a + lateral.length;
+            const d = c + 1;
+            indices.push(a, c, b, b, c, d);
+          }
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    const tex = createGrassTexture();
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      color: 0xc6c2a2,
+      roughness: 1,
+      metalness: 0,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = "embankment";
+    mesh.receiveShadow = true;
+    this.group.add(mesh);
   }
 
   private buildKerbsAndLines(): void {
@@ -565,9 +640,9 @@ export class Track {
     });
     this.kerbMat = kerbMat;
     for (const side of [-1, 1] as const) {
-      const inner = TRACK.HALF_WIDTH + 0.015;
-      const outer = TRACK.HALF_WIDTH + TRACK.KERB_WIDTH;
-      const geo = buildKerbGeometry(this.samples, side, inner, outer);
+      const inner = this.def.halfWidth + 0.015;
+      const outer = this.def.halfWidth + this.def.kerbWidth;
+      const geo = buildKerbGeometry(this.samples, side, inner, outer, this.def);
       const mesh = new THREE.Mesh(geo, kerbMat);
       mesh.receiveShadow = true;
       this.group.add(mesh);
@@ -580,7 +655,7 @@ export class Track {
     });
     this.lineMat = lineMat;
     for (const side of [-1, 1] as const) {
-      const center = side * (TRACK.HALF_WIDTH - 0.33);
+      const center = side * (this.def.halfWidth - 0.33);
       const ribbon = buildRibbonGeometry(
         this.samples,
         center - 0.065,
@@ -588,13 +663,13 @@ export class Track {
         0.022,
         1,
         2,
-        (a, b) => !nearCrossing(a.pos) && !nearCrossing(b.pos),
+        (a, b) => !nearCrossing(a.pos, this.def) && !nearCrossing(b.pos, this.def),
       );
       const mesh = new THREE.Mesh(ribbon, lineMat);
       mesh.receiveShadow = true;
       this.group.add(mesh);
     }
-    const dashed = new THREE.Mesh(buildDashedLineGeometry(this.samples, 0.065, 0.022), lineMat);
+    const dashed = new THREE.Mesh(buildDashedLineGeometry(this.samples, 0.065, 0.022, this.def), lineMat);
     dashed.receiveShadow = true;
     this.group.add(dashed);
   }
@@ -607,7 +682,7 @@ export class Track {
       side: THREE.DoubleSide,
     });
     this.barrierMat = barrierMat;
-    const barrier = new THREE.Mesh(buildBarrierGeometry(this.samples), barrierMat);
+    const barrier = new THREE.Mesh(buildBarrierGeometry(this.samples, this.def), barrierMat);
     barrier.name = "barriers";
     barrier.receiveShadow = true;
     barrier.castShadow = false;
@@ -616,30 +691,37 @@ export class Track {
     // Collider a scatola, un segmento ogni due campioni.
     const step = 2;
     const n = this.samples.length;
-    const centerLat = TRACK.WALL_OFFSET + TRACK.WALL_THICKNESS / 2;
-    const halfX = TRACK.WALL_THICKNESS / 2 + 0.015;
+    const centerLat = this.def.wallOffset + this.def.wallThickness / 2;
+    const halfX = this.def.wallThickness / 2 + 0.015;
     const halfY = 0.62;
     const q = new THREE.Quaternion();
+    const forward3 = new THREE.Vector3();
+    const right3 = new THREE.Vector3();
+    const up3 = new THREE.Vector3();
     for (let i = 0; i < n; i += step) {
       const s0 = this.samples[i];
       const s1 = this.samples[(i + step) % n];
-      if (nearCrossing(s0.pos) || nearCrossing(s1.pos)) continue;
+      if (nearCrossing(s0.pos, this.def) || nearCrossing(s1.pos, this.def)) continue;
       const mid = s0.pos.clone().add(s1.pos).multiplyScalar(0.5);
-      const dx = s1.pos.x - s0.pos.x;
-      const dz = s1.pos.z - s0.pos.z;
-      const yaw = Math.atan2(dx, dz);
-      q.setFromAxisAngle(UP, yaw);
-      const halfLen = Math.hypot(dx, dz) * 0.5 + 0.07;
+      forward3.copy(s1.pos).sub(s0.pos);
+      const segLen = forward3.length();
+      forward3.normalize();
+      right3.crossVectors(UP, forward3).normalize();
+      up3.crossVectors(forward3, right3).normalize();
+      q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right3, up3, forward3));
+      const halfLen = segLen * 0.5 + 0.07;
       for (const side of [-1, 1] as const) {
-        const p = mid.clone().addScaledVector(s0.right, side * centerLat);
-        p.y = mid.y + 0.56;
+        const p = mid
+          .clone()
+          .addScaledVector(s0.right, side * centerLat)
+          .addScaledVector(up3, 0.56);
         this.addBoxCollider(new THREE.Vector3(halfX, halfY, halfLen), p, q, "wall", 0.32, 0.08);
       }
     }
   }
 
   private buildStartGantry(): void {
-    const start = this.frameAtU(TRACK.START_U);
+    const start = this.frameAtU(this.def.startU);
     const g = new THREE.Group();
     g.name = "start-gantry";
     // Posizione a terra sotto il punto di partenza (qui la pista è pianeggiante)
@@ -648,7 +730,7 @@ export class Track {
 
     const metal = new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.45, metalness: 0.75 });
     const orange = new THREE.MeshStandardMaterial({ color: 0xff5b1f, roughness: 0.45, metalness: 0.25 });
-    const postX = TRACK.WALL_OFFSET + 0.72;
+    const postX = this.def.wallOffset + 0.72;
     for (const sx of [-1, 1]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.38, 6.6, 0.46), metal);
       post.position.set(sx * postX, 3.2, 0);
@@ -721,14 +803,10 @@ export class Track {
       polygonOffset: true,
       polygonOffsetFactor: -2,
     });
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(TRACK.HALF_WIDTH * 2, 2.3), lineMat);
-    line.rotation.x = -Math.PI / 2;
-    line.position.set(start.pos.x, start.pos.y + 0.026, start.pos.z);
-    line.rotation.z = 0;
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(this.def.halfWidth * 2, 2.3), lineMat);
     const holder = new THREE.Group();
-    holder.position.copy(start.pos);
-    holder.position.y += 0.028;
-    holder.quaternion.setFromAxisAngle(UP, start.yaw);
+    holder.position.copy(start.pos).addScaledVector(start.up, 0.028);
+    holder.quaternion.copy(start.quaternion);
     line.position.set(0, 0, 0);
     line.rotation.set(-Math.PI / 2, 0, 0);
     holder.add(line);
@@ -833,8 +911,8 @@ export class Track {
         ground = s.pos.y;
       }
     }
-    if (best > TRACK.WALL_OFFSET + 3.5) return 0;
-    return Math.max(0, ground);
+    if (best > this.def.wallOffset + 3.5) return 0;
+    return ground;
   }
 
   /** Pozze e increspature: un'unica mesh trasparente, visibile solo con la pioggia. */
@@ -845,15 +923,19 @@ export class Track {
     for (let i = 0; i < count; i++) {
       const u = (i + rng() * 0.8) / count;
       const frame = this.frameAtU(u);
-      const lateral = (rng() * 2 - 1) * (TRACK.HALF_WIDTH - 1.7);
+      const lateral = (rng() * 2 - 1) * (this.def.halfWidth - 1.7);
       const width = 1.5 + rng() * 2.1;
       const length = 2.4 + rng() * 3.8;
       const geo = new THREE.PlaneGeometry(1, 1);
       geo.rotateX(-Math.PI / 2);
       geo.scale(width, 1, length);
-      geo.rotateY(frame.yaw + (rng() - 0.5) * 0.35);
-      const pos = frame.pos.clone().addScaledVector(frame.right, lateral);
-      geo.translate(pos.x, 0.036 + (i % 5) * 0.0008, pos.z);
+      geo.rotateY((rng() - 0.5) * 0.35);
+      geo.applyQuaternion(frame.quaternion);
+      const pos = frame.pos
+        .clone()
+        .addScaledVector(frame.right, lateral)
+        .addScaledVector(frame.up, 0.036 + (i % 5) * 0.0008);
+      geo.translate(pos.x, pos.y, pos.z);
       geos.push(geo);
     }
     const merged = mergeGeometries(geos, false);
@@ -921,5 +1003,23 @@ export class Track {
 
   dispose(): void {
     this.scene.remove(this.group);
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    this.group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) if (mat) materials.add(mat);
+    });
+    for (const geo of geometries) geo.dispose();
+    for (const mat of materials) {
+      const anyMat = mat as THREE.MeshStandardMaterial;
+      for (const key of ["map", "emissiveMap", "normalMap", "roughnessMap"] as const) {
+        const tex = anyMat[key] as THREE.Texture | null | undefined;
+        if (tex) tex.dispose();
+      }
+      mat.dispose();
+    }
   }
 }

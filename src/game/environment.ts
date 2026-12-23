@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createGrassTexture, createLightPoolTexture, createSparkleTexture } from "./textures";
 import { mulberry32, TAU, wrapDelta } from "./math";
-import { TRACK, Track } from "./track";
+import { Track } from "./track";
 import {
   WEATHER_LOOKS,
   type WeatherLook,
@@ -118,6 +118,7 @@ export interface Environment {
   update(time: number, camera: THREE.Camera, focus: THREE.Vector3): void;
   applyQuality(high: boolean, renderer: THREE.WebGLRenderer): void;
   setWeather(mode: WeatherMode): void;
+  dispose(): void;
 }
 
 function createSkyUniforms() {
@@ -259,11 +260,16 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   const hillMats = [0x5c3f5d, 0x6e4863, 0x473e62, 0x7e505f, 0x3e4a5e].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }),
   );
+  let trackRadius = 0;
+  for (const s of track.samples) {
+    trackRadius = Math.max(trackRadius, Math.hypot(s.pos.x, s.pos.z));
+  }
+  const hillInner = track.def.elevated ? trackRadius + 260 : 310;
   const hillCount = 26;
   const hillGeo = new THREE.SphereGeometry(1, 12, 7, 0, TAU, 0, Math.PI / 2);
   for (let i = 0; i < hillCount; i++) {
     const angle = (i / hillCount) * TAU + (rng() - 0.5) * 0.18;
-    const radius = 310 + rng() * 150;
+    const radius = hillInner + rng() * 150;
     const height = 52 + rng() * 78;
     const base = 78 + rng() * 80;
     const mesh = new THREE.Mesh(hillGeo, hillMats[Math.floor(rng() * hillMats.length)]);
@@ -274,23 +280,24 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   }
 
   // ── Alberi ───────────────────────────────────────────────────────────────
-  const treeCount = 96;
+  const elevatedTrack = track.def.elevated;
+  const treeCount = elevatedTrack ? 150 : 96;
   const treePoints: Array<{ x: number; z: number; scale: number; tint: number }> = [];
-  const start = track.frameAtU(TRACK.START_U);
+  const start = track.frameAtU(track.startU);
   const standCenter = start.pos.clone().addScaledVector(start.right, 18.5);
   let guard = 0;
-  while (treePoints.length < treeCount && guard < 5000) {
+  while (treePoints.length < treeCount && guard < 8000) {
     guard++;
-    const x = (rng() - 0.5) * 330;
-    const z = (rng() - 0.5) * 240;
-    if (Math.hypot(x, z) > 190) continue;
+    const x = elevatedTrack ? -150 + rng() * 580 : (rng() - 0.5) * 330;
+    const z = elevatedTrack ? -290 + rng() * 570 : (rng() - 0.5) * 240;
+    if (!elevatedTrack && Math.hypot(x, z) > 190) continue;
     let minDist = Infinity;
     for (let i = 0; i < track.samples.length; i += 2) {
       const p = track.samples[i].pos;
       const d = circleDistance(x, z, p.x, p.z);
       if (d < minDist) minDist = d;
     }
-    if (minDist < TRACK.WALL_OFFSET + 5.2) continue;
+    if (minDist < track.wallOffset + (track.def.elevated ? 14.5 : 5.2)) continue;
     // Tieni libera l'area della tribuna e la visuale della partenza
     if (circleDistance(x, z, standCenter.x, standCenter.z) < 25) continue;
     if (circleDistance(x, z, start.pos.x, start.pos.z) < 16) continue;
@@ -363,7 +370,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   const rows = 8;
   const rowStep = 0.95;
   const rowDepth = 1.08;
-  const standFront = TRACK.WALL_OFFSET + TRACK.WALL_THICKNESS + 3.1;
+  const standFront = track.wallOffset + track.wallThickness + 3.1;
   const standLength = 31;
   for (let r = 0; r < rows; r++) {
     const h = 0.5 + r * 0.43;
@@ -466,13 +473,19 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
     roughness: 0.4,
   });
   const towerUs = [0.065, 0.185, 0.315, 0.44, 0.565, 0.685, 0.81, 0.93];
+  const towerBases: THREE.Vector3[] = [];
+  // Sul GP le torri stanno sulla spalla del terrapieno, subito fuori dal muro.
+  const towerLateral = track.wallOffset + (track.def.elevated ? 1.4 : 5.0);
   towerUs.forEach((u, idx) => {
     const f = track.frameAtU(u);
     const side = idx % 2 === 0 ? -1 : 1;
-    // evita di piazzare torri sotto il cavalcavia
-    const base = f.pos.clone().addScaledVector(f.right, side * (TRACK.WALL_OFFSET + 5.0));
+    const base = f.pos
+      .clone()
+      .addScaledVector(f.right, side * towerLateral);
+    base.y = f.pos.y - 0.15;
+    towerBases.push(base);
     const tower = new THREE.Group();
-    tower.position.set(base.x, 0, base.z);
+    tower.position.set(base.x, base.y, base.z);
     const h = 12.5;
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, h, 8), poleMat);
     pole.position.y = h / 2;
@@ -529,13 +542,20 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   for (let i = 0; i < STREET_LAMP_COUNT; i++) {
     const u = (i + 0.4) / STREET_LAMP_COUNT;
     const frame = track.frameAtU(u);
-    // Niente lampioni nel mezzo dell'incrocio centrale.
-    const crossingRadius = TRACK.CROSSING_CLEAR_RADIUS + 5.5;
-    if (frame.pos.x * frame.pos.x + frame.pos.z * frame.pos.z < crossingRadius * crossingRadius) continue;
+    // Niente lampioni nel mezzo dell'incrocio centrale del circuito a otto.
+    if (track.def.crossingUs.length > 0) {
+      const crossingRadius = track.def.crossingClearRadius + 5.5;
+      if (frame.pos.x * frame.pos.x + frame.pos.z * frame.pos.z < crossingRadius * crossingRadius) continue;
+    }
     let side: 1 | -1 = i % 2 === 0 ? -1 : 1;
     // Davanti alla tribuna il lato destro è occupato: il lampione passa a sinistra.
-    if (Math.abs(wrapDelta(u, TRACK.START_U)) * track.length < 20 && side === 1) side = -1;
-    const base = frame.pos.clone().addScaledVector(frame.right, side * (TRACK.WALL_OFFSET + 2.75));
+    if (Math.abs(wrapDelta(u, track.startU)) * track.length < 20 && side === 1) side = -1;
+    const lampLateral =
+      track.wallOffset + (track.def.elevated ? track.wallThickness + 0.55 : 2.75);
+    const base = frame.pos
+      .clone()
+      .addScaledVector(frame.right, side * lampLateral);
+    base.y = frame.pos.y - 0.14;
     streetSpots.push({ base, frame, side });
   }
 
@@ -565,44 +585,50 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
 
   interface LightPoolSpot {
     x: number;
+    y: number;
     z: number;
     width: number;
     depth: number;
-    yaw: number;
-    y: number;
+    quaternion: THREE.Quaternion;
   }
   const poolSpots: LightPoolSpot[] = [];
   const lampGlowSpots: THREE.Vector3[] = [];
   streetSpots.forEach((spot, i) => {
     const f = spot.frame;
-    // Il cono di luce del lampione cade sulla corsia dal suo lato.
-    const center = f.pos.clone().addScaledVector(f.right, spot.side * (TRACK.HALF_WIDTH - 0.9));
+    // Il cono di luce del lampione cade sulla corsia dal suo lato, seguendo la pendenza.
+    const center = f.pos
+      .clone()
+      .addScaledVector(f.right, spot.side * (track.halfWidth - 0.9))
+      .addScaledVector(f.up, 0.046 + (i % 4) * 0.0012);
     poolSpots.push({
       x: center.x,
+      y: center.y,
       z: center.z,
       width: 19.5,
       depth: 27,
-      yaw: f.yaw,
-      y: 0.046 + (i % 4) * 0.0012,
+      quaternion: f.quaternion,
     });
     const bulb = spot.base.clone().addScaledVector(f.right, spot.side * -1.66);
-    bulb.y = 6.1;
+    bulb.y = spot.base.y + 6.1;
     lampGlowSpots.push(bulb);
   });
   // Anche le torri faro esistenti accendono una pozza ampia di notte.
   towerUs.forEach((u, i) => {
     const f = track.frameAtU(u);
+    const center = f.pos
+      .clone()
+      .addScaledVector(f.up, 0.044 + (i % 3) * 0.0012);
     poolSpots.push({
-      x: f.pos.x,
-      z: f.pos.z,
+      x: center.x,
+      y: center.y,
+      z: center.z,
       width: 34,
       depth: 40,
-      yaw: f.yaw,
-      y: 0.044 + (i % 3) * 0.0012,
+      quaternion: f.quaternion,
     });
     const side = i % 2 === 0 ? -1 : 1;
-    const glow = f.pos.clone().addScaledVector(f.right, side * (TRACK.WALL_OFFSET + 5.0 - 0.6));
-    glow.y = 12.6;
+    const glow = f.pos.clone().addScaledVector(f.right, side * (towerLateral - 0.6));
+    glow.y = (towerBases[i]?.y ?? f.pos.y) + 12.6;
     lampGlowSpots.push(glow);
   });
   const poolGeo = new THREE.PlaneGeometry(1, 1);
@@ -624,7 +650,7 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
   lightPools.frustumCulled = false;
   poolSpots.forEach((spot, i) => {
     dummy.position.set(spot.x, spot.y, spot.z);
-    dummy.rotation.set(0, spot.yaw, 0);
+    dummy.quaternion.copy(spot.quaternion);
     dummy.scale.set(spot.width, 1, spot.depth);
     dummy.updateMatrix();
     lightPools.setMatrixAt(i, dummy.matrix);
@@ -699,8 +725,35 @@ export function buildEnvironment(scene: THREE.Scene, track: Track, renderer: THR
     sunLight.target.updateMatrixWorld();
   };
 
+  const dispose = (): void => {
+    scene.remove(group);
+    scene.remove(hemi, sunLight, sunLight.target, fillLight);
+    scene.environment = null;
+    for (const rt of envMaps.values()) rt.dispose();
+    envMaps.clear();
+    pmrem.dispose();
+    const geometries = new Set<THREE.BufferGeometry>();
+    const materials = new Set<THREE.Material>();
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry) geometries.add(mesh.geometry);
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) if (mat) materials.add(mat);
+    });
+    for (const geo of geometries) geo.dispose();
+    for (const mat of materials) {
+      const anyMat = mat as THREE.MeshStandardMaterial;
+      for (const key of ["map", "emissiveMap", "normalMap", "roughnessMap"] as const) {
+        const tex = anyMat[key] as THREE.Texture | null | undefined;
+        if (tex) tex.dispose();
+      }
+      mat.dispose();
+    }
+  };
+
   // Imposta subito il tramonto originale (stessi colori di prima) e prepara la mappa d'ambiente.
   applyWeather("sun");
 
-  return { group, sky, sunLight, fillLight, update, applyQuality, setWeather: applyWeather };
+  return { group, sky, sunLight, fillLight, update, applyQuality, setWeather: applyWeather, dispose };
 }

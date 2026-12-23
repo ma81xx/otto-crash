@@ -14,7 +14,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="OTTO — scegli tra otto carrozzerie, guida un circuito ad otto e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
+      content="OTTO — scegli tra otto carrozzerie e due tracciati, incluso il GP Vallata con saliscendi, e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
     />
     <title>OTTO — Crash Circuit</title>
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -197,8 +197,8 @@
           </h1>
 
           <p class="menu-lede">
-            Otto carrozzerie, un circuito ad otto e nessuna curva al sicuro, dal tramonto alla notte sotto la
-            pioggia. Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
+            Otto carrozzerie, due tracciati e nessuna curva al sicuro, dal tramonto alla notte sotto la pioggia.
+            Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
           </p>
 
           <ul class="feature-row" aria-label="Caratteristiche">
@@ -206,6 +206,18 @@
             <li><i></i>Mesh deformabile in tempo reale</li>
             <li><i></i>Detriti e vetri fisici</li>
           </ul>
+
+          <div class="track-picker" role="group" aria-label="Scegli il tracciato">
+            <div class="track-picker-head">
+              <span class="seg-label">PISTA</span>
+              <span class="track-picker-hint">SCEGLI IL TRACCIATO</span>
+            </div>
+            <div class="track-picker-track">
+              <button type="button" class="track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+              <button type="button" class="track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+            </div>
+            <p class="track-picker-note">CIRCUITO OTTO · L'incrocio a raso originale: due rami, una sola traiettoria.</p>
+          </div>
 
           <div class="car-picker" role="group" aria-label="Scegli il modello di auto">
             <div class="car-picker-head">
@@ -281,6 +293,17 @@
             <div><span class="label">MIGLIOR GIRO</span><b id="pause-best" class="mono">--:--.---</b></div>
             <div><span class="label">INCIDENTI</span><b id="pause-crashes" class="mono">0</b></div>
             <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
+          </div>
+          <div class="track-picker track-picker-pause" role="group" aria-label="Cambia tracciato e riparti">
+            <div class="track-picker-head">
+              <span class="seg-label">PISTA</span>
+              <span class="track-picker-hint">CAMBIA TRACCIATO · LA GARA RIPARTE DA ZERO</span>
+            </div>
+            <div class="track-picker-track">
+              <button type="button" class="track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+              <button type="button" class="track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+            </div>
+            <p class="track-picker-note">CIRCUITO OTTO · L'incrocio a raso originale: due rami, una sola traiettoria.</p>
           </div>
           <div class="car-picker car-picker-pause" role="group" aria-label="Cambia modello di auto">
             <div class="car-picker-head">

@@ -6,7 +6,13 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
-import { Track, TRACK, type StaticSurface, type TrackFrame } from "./track";
+import { Track, type StaticSurface, type TrackFrame } from "./track";
+import {
+  TRACK_DEFS,
+  isTrackId,
+  parseTrackId,
+  type TrackId,
+} from "./track-defs";
 import { buildEnvironment, type Environment } from "./environment";
 import {
   Car,
@@ -27,7 +33,6 @@ import { FullscreenController } from "./fullscreen";
 import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
 import { shouldTriggerSlowMo } from "./slowmo";
 import {
-  RACE_LAPS,
   computeRacePositions,
   createRaceTracker,
   raceCompleted,
@@ -62,7 +67,12 @@ const MUTE_KEY = "otto.muted.v1";
 const SLOWMO_KEY = "otto.slowmo.v1";
 const WEATHER_KEY = "otto.weather.v1";
 const CAR_MODEL_KEY = "otto.car.v1";
+const TRACK_KEY = "otto.track.v1";
 const COLLISION_GAIN = 0.5;
+
+function bestLapKey(trackId: TrackId): string {
+  return trackId === "otto" ? BEST_LAP_KEY : `otto.bestLap.${trackId}.v1`;
+}
 
 interface RivalProfile {
   name: string;
@@ -290,6 +300,9 @@ export interface DebugState {
   weather: WeatherMode;
   carModel: CarModelId;
   carName: string;
+  trackId: TrackId;
+  trackName: string;
+  trackLength: number;
   pixelRatio: number;
   slowMoEnabled: boolean;
   speedKmh: number;
@@ -360,6 +373,7 @@ export class Game {
   private quality: QualityLevel = "low";
   private weather: WeatherMode = "sun";
   private carModel: CarModelId = "originale";
+  private trackId: TrackId = "otto";
   private audioMuted = false;
   private slowMoEnabled = true;
   private lowResScale = 1;
@@ -379,8 +393,8 @@ export class Game {
   private fpsFrames = 0;
 
   private progress: TrackProgress = {
-    u: TRACK.SPAWN_U,
-    sampleIndex: Math.floor(TRACK.SPAWN_U * TRACK.SAMPLES),
+    u: TRACK_DEFS.otto.spawnU,
+    sampleIndex: 0,
     lapRunning: false,
     lapTime: 0,
     bestLap: null,
@@ -434,26 +448,9 @@ export class Game {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
-    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-    this.world.timestep = PHYSICS_STEP;
-    this.eventQueue = new RAPIER.EventQueue(true);
-
-    this.track = new Track(this.scene, this.world);
-    this.env = buildEnvironment(this.scene, this.track, this.renderer);
     this.effects = new Effects(this.scene);
-    this.debris = new DebrisSystem(this.world, this.scene);
-    this.gridFrames = Array.from({ length: START_GRID.SLOTS }, (_, slot) => this.frameForGridSlot(slot));
-    this.spawnFrame = this.gridFrames[START_GRID.PLAYER_SLOT];
     this.loadSettings();
-    this.car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame, {
-      id: "player",
-      skidOffset: 0,
-      model: this.carModel,
-      paintColor: CAR_MODELS[this.carModel].paint,
-    });
-    this.createRivals();
-    this.director = new CameraDirector(window.innerWidth / Math.max(1, window.innerHeight), this.track);
-    this.camera = this.director.camera;
+    this.buildWorld(this.trackId);
 
     this.ui = new GameUI({
       onStart: () => this.startGame(),
@@ -461,6 +458,7 @@ export class Game {
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
       onWeather: (w) => this.applyWeather(w),
+      onTrack: (track) => this.setTrack(track),
       onCarModel: (model) => this.setCarModel(model),
       onAudioToggle: () => this.toggleAudio(),
       onSlowMoToggle: () => this.toggleSlowMo(),
@@ -475,6 +473,7 @@ export class Game {
     this.ui.setRivalCount(this.rivals.length);
     this.ui.setQuality(this.quality);
     this.ui.setWeather(this.weather);
+    this.ui.setTrack(this.trackId, this.trackNote());
     this.ui.setCarModel(this.carModel);
     this.ui.setAudioMuted(this.audioMuted);
     this.ui.setSlowMoEnabled(this.slowMoEnabled);
@@ -505,7 +504,6 @@ export class Game {
     document.addEventListener("visibilitychange", this.onVisibility);
     canvas.addEventListener("pointerdown", () => canvas.focus({ preventScroll: true }));
 
-    this.progress.sampleIndex = Math.floor(TRACK.SPAWN_U * TRACK.SAMPLES) % TRACK.SAMPLES;
     this.applyQuality(this.quality, true);
     this.syncMenuCamera(0.016);
     this.installDebugApi();
@@ -515,7 +513,7 @@ export class Game {
   }
 
   private frameForGridSlot(slot: number): TrackFrame {
-    const info = gridSlot(slot);
+    const info = gridSlot(slot, this.track.def.grid);
     const frame = this.track.frameAtU(info.u);
     frame.pos.addScaledVector(frame.right, info.lateral);
     return frame;
@@ -523,10 +521,12 @@ export class Game {
 
   private createRivals(): void {
     const count = Math.min(RIVAL_PROFILES.length, START_GRID.SLOTS - 1);
+    this.rivals = [];
+    this.carColliderZones.clear();
     for (let i = 0; i < count; i++) {
       const profile = RIVAL_PROFILES[i];
       const slot = i;
-      const info = gridSlot(slot);
+      const info = gridSlot(slot, this.track.def.grid);
       const launchDelay = profile.launchDelay;
       const car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.gridFrames[slot], {
         id: `rival-${i + 1}`,
@@ -567,6 +567,118 @@ export class Game {
     }
   }
 
+  /** Crea mondo fisico, pista, ambiente, auto e regia per il tracciato scelto. */
+  private buildWorld(trackId: TrackId): void {
+    this.trackId = trackId;
+    const def = TRACK_DEFS[trackId];
+    this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    this.world.timestep = PHYSICS_STEP;
+    this.eventQueue = new RAPIER.EventQueue(true);
+    this.track = new Track(this.scene, this.world, def);
+    this.env = buildEnvironment(this.scene, this.track, this.renderer);
+    this.effects.resetSkids();
+    this.effects.clearParticles();
+    this.debris = new DebrisSystem(this.world, this.scene);
+    this.gridFrames = Array.from({ length: START_GRID.SLOTS }, (_, slot) => this.frameForGridSlot(slot));
+    this.spawnFrame = this.gridFrames[START_GRID.PLAYER_SLOT];
+    this.car = new Car(this.scene, this.world, this.debris, this.effects, this.audio, this.spawnFrame, {
+      id: "player",
+      skidOffset: 0,
+      model: this.carModel,
+      paintColor: CAR_MODELS[this.carModel].paint,
+    });
+    this.createRivals();
+    this.director = new CameraDirector(window.innerWidth / Math.max(1, window.innerHeight), this.track);
+    this.camera = this.director.camera;
+    this.progress.u = this.track.spawnU;
+    this.progress.sampleIndex = Math.floor(this.track.spawnU * def.samples) % def.samples;
+    this.progress.lapRunning = false;
+    this.progress.lapTime = 0;
+    this.progress.completedLaps = 0;
+    this.progress.nextCp = 0;
+    this.progress.sector = 1;
+    this.progress.bestLap = this.readBestLap(trackId);
+    this.playerRace = createRaceTracker(def.raceLaps);
+    this.racePositions = [1, 2, 3, 4, 5, 6];
+    this.raceClock = 0;
+    this.raceWinner = null;
+    this.contactBursts.clear();
+    this.pendingEvents.length = 0;
+    this.lastReport = null;
+    this.accumulator = 0;
+    this.simTime = 0;
+    this.cinemaUiActive = false;
+    this.pendingCameraSnap = false;
+  }
+
+  /** Libera il mondo precedente prima di cambiare pista dal menu. */
+  private tearDownWorld(): void {
+    this.debris?.clearAll();
+    for (const car of this.cars) car.dispose();
+    this.cars = [];
+    this.rivals = [];
+    this.carColliderZones.clear();
+    this.track?.dispose();
+    this.env?.dispose();
+    this.effects.clearParticles();
+    this.effects.resetSkids();
+    try {
+      this.eventQueue?.free();
+      this.world?.free();
+    } catch {
+      // Il mondo Rapier può essere già stato rilasciato in ambienti di test.
+    }
+  }
+
+  private readBestLap(trackId: TrackId): number | null {
+    try {
+      const best = Number(localStorage.getItem(bestLapKey(trackId)));
+      if (Number.isFinite(best) && best > 4 && best < 900) return best;
+    } catch {
+      // localStorage può essere disabilitato.
+    }
+    return null;
+  }
+
+  private trackNote(): string {
+    const def = this.track.def;
+    const km = (this.track.length / 1000).toFixed(2).replace(".", ",");
+    return `${def.name} · ${km} km · ${def.raceLaps} giri · ${def.tagline}`;
+  }
+
+  /**
+   * Cambia tracciato dal menu o dalla pausa: ricrea pista, ambiente, mondo fisico e auto,
+   * mantenendo meteo, qualità, modello e impostazioni audio. Dalla pausa la gara riparte
+   * subito dalla griglia del nuovo tracciato; dal menu aggiorna l'anteprima.
+   */
+  private setTrack(trackId: TrackId, persist = true): void {
+    if (!isTrackId(trackId) || trackId === this.trackId) return;
+    const restarting = this.state === "paused";
+    if (this.state !== "menu" && !restarting) return;
+    this.releaseDriveInput();
+    this.input.resetAxes();
+    this.tearDownWorld();
+    this.buildWorld(trackId);
+    this.ui.setRivalCount(this.rivals.length);
+    this.ui.setTrack(trackId, this.trackNote());
+    this.applyWeather(this.weather, true);
+    this.applyQuality(this.quality, true);
+    this.director.setAspect(window.innerWidth / Math.max(1, window.innerHeight));
+    this.director.resetForSession();
+    if (persist) this.saveSetting(TRACK_KEY, trackId);
+    if (restarting) {
+      this.state = "playing";
+      this.audio.resume();
+      this.ui.hidePause();
+      this.resetSession();
+      this.lastTime = performance.now();
+      this.ui.showToast(`PISTA · ${this.track.def.name}`, 1600);
+    } else {
+      this.syncMenuCamera(0.016);
+      this.hudAccum = HUD_UPDATE_INTERVAL;
+    }
+  }
+
   private loadSettings(): void {
     try {
       const q = localStorage.getItem(QUALITY_KEY);
@@ -578,8 +690,9 @@ export class Game {
       else if (slowmo === "1") this.slowMoEnabled = true;
       this.weather = parseWeather(localStorage.getItem(WEATHER_KEY));
       this.carModel = parseCarModel(localStorage.getItem(CAR_MODEL_KEY));
-      const best = Number(localStorage.getItem(BEST_LAP_KEY));
-      if (Number.isFinite(best) && best > 4 && best < 600) this.progress.bestLap = best;
+      this.trackId = parseTrackId(localStorage.getItem(TRACK_KEY));
+      const best = Number(localStorage.getItem(bestLapKey(this.trackId)));
+      if (Number.isFinite(best) && best > 4 && best < 900) this.progress.bestLap = best;
     } catch {
       // localStorage può essere disabilitato: nessun problema.
     }
@@ -870,7 +983,7 @@ export class Game {
     this.effects.resetSkids();
     this.car.placeAt(this.spawnFrame, 0);
     for (const rival of this.rivals) {
-      const info = gridSlot(rival.slot);
+      const info = gridSlot(rival.slot, this.track.def.grid);
       rival.car.placeAt(this.gridFrames[rival.slot], 0);
       rival.ai.reset(info.u, rival.launchDelay);
     }
@@ -880,8 +993,9 @@ export class Game {
     for (const rival of this.rivals) rival.car.postStep(0, rival.ai.input);
     this.contactBursts.clear();
     this.pendingEvents.length = 0;
-    this.progress.u = TRACK.SPAWN_U;
-    this.progress.sampleIndex = Math.floor(TRACK.SPAWN_U * TRACK.SAMPLES) % TRACK.SAMPLES;
+    this.progress.u = this.track.spawnU;
+    this.progress.sampleIndex =
+      Math.floor(this.track.spawnU * this.track.def.samples) % this.track.def.samples;
     this.progress.lapRunning = false;
     this.progress.lapTime = 0;
     this.progress.completedLaps = 0;
@@ -890,7 +1004,7 @@ export class Game {
     this.score = 0;
     this.crashes = 0;
     this.lastReport = null;
-    this.playerRace = createRaceTracker();
+    this.playerRace = createRaceTracker(this.track.raceLaps);
     this.raceClock = 0;
     this.raceWinner = null;
     this.accumulator = 0;
@@ -1066,6 +1180,7 @@ export class Game {
       time: this.raceClock,
       score: this.score,
       winnerName,
+      laps: this.track.raceLaps,
     });
   }
 
@@ -1109,7 +1224,8 @@ export class Game {
     this.cinemaUiActive = false;
     this.ui.setCinema(false);
     this.car.recover(frame);
-    this.progress.sampleIndex = Math.floor(this.progress.u * TRACK.SAMPLES) % TRACK.SAMPLES;
+    this.progress.sampleIndex =
+      Math.floor(this.progress.u * this.track.def.samples) % this.track.def.samples;
     this.contactBursts.clear();
     this.accumulator = 0;
     this.input.resetAxes();
@@ -1308,14 +1424,14 @@ export class Game {
         this.progress.lapRunning = true;
         this.progress.lapTime = 0;
         this.progress.nextCp = 0;
-      } else if (this.progress.nextCp >= 4) {
+      } else if (this.progress.nextCp >= this.track.def.cpUs.length) {
         const lap = this.progress.lapTime;
         this.progress.completedLaps++;
         this.progress.lapTime = 0;
         this.progress.nextCp = 0;
         if (this.progress.bestLap === null || lap < this.progress.bestLap) {
           this.progress.bestLap = lap;
-          this.saveSetting(BEST_LAP_KEY, String(lap));
+          this.saveSetting(bestLapKey(this.trackId), String(lap));
           this.ui.showToast(`NUOVO MIGLIOR GIRO · ${formatTime(lap)}`, 2600);
         } else {
           this.ui.showToast(`GIRO COMPLETATO · ${formatTime(lap)}`, 1700);
@@ -1327,9 +1443,9 @@ export class Game {
       }
     }
 
-    // Checkpoint in ordine: 1/8, 3/8, 5/8, 7/8
-    while (this.progress.lapRunning && this.progress.nextCp < TRACK.CP_US.length) {
-      const cp = TRACK.CP_US[this.progress.nextCp];
+    // Checkpoint in ordine secondo il profilo del tracciato
+    while (this.progress.lapRunning && this.progress.nextCp < this.track.def.cpUs.length) {
+      const cp = this.track.def.cpUs[this.progress.nextCp];
       const forward = u - prevU;
       if (prevU < cp && u >= cp && forward < 0.2) {
         this.progress.nextCp++;
@@ -1625,7 +1741,7 @@ export class Game {
       lapTime: this.progress.lapTime,
       lapRunning: this.progress.lapRunning,
       bestLap: this.progress.bestLap,
-      lapCount: Math.min(this.progress.completedLaps + 1, RACE_LAPS),
+      lapCount: Math.min(this.progress.completedLaps + 1, this.track.raceLaps),
       speedKmh: t.speedKmh,
       rpm: t.rpm,
       gear: t.gear,
@@ -1646,15 +1762,20 @@ export class Game {
     if (this.state !== "playing") return;
     this.cancelCountdown();
     const frame = this.track.frameAtU(u);
-    const yaw = frame.yaw + side * THREE.MathUtils.degToRad(angleDeg);
-    const dir = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-    const pos = frame.pos.clone().addScaledVector(frame.right, side * startLateral);
-    pos.y += 0.62;
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const yawDelta = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      side * THREE.MathUtils.degToRad(angleDeg),
+    );
+    const q = yawDelta.clone().multiply(frame.quaternion);
+    const dir = frame.forward.clone().applyQuaternion(yawDelta).normalize();
+    const pos = frame.pos
+      .clone()
+      .addScaledVector(frame.right, side * startLateral)
+      .addScaledVector(frame.up, 0.62);
     this.car.body.setTranslation({ x: pos.x, y: pos.y, z: pos.z }, true);
     this.car.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
     const speed = speedKmh / 3.6;
-    this.car.body.setLinvel({ x: dir.x * speed, y: 0, z: dir.z * speed }, true);
+    this.car.body.setLinvel({ x: dir.x * speed, y: dir.y * speed, z: dir.z * speed }, true);
     this.car.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.car.body.resetForces(true);
     // Sposta le rivali lontano dalla zona del test e le tiene ferme.
@@ -1710,6 +1831,9 @@ export class Game {
       weather: this.weather,
       carModel: this.carModel,
       carName: CAR_MODELS[this.carModel].name,
+      trackId: this.trackId,
+      trackName: this.track.def.name,
+      trackLength: Number(this.track.length.toFixed(1)),
       pixelRatio: Number(this.renderer.getPixelRatio().toFixed(2)),
       slowMoEnabled: this.slowMoEnabled,
       speedKmh: Number(t.speedKmh.toFixed(1)),
@@ -1771,6 +1895,7 @@ export class Game {
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
       setWeather: (weather: WeatherMode) => this.applyWeather(weather),
+      setTrack: (track: TrackId) => this.setTrack(track),
       setCarModel: (model: CarModelId) => this.setCarModel(model),
       skipCountdown: () => this.cancelCountdown(),
       setSlowMo: (enabled: boolean) => this.setSlowMoEnabled(enabled),

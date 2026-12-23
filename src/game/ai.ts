@@ -8,7 +8,8 @@ import {
   registerStartLineCrossing,
   type RaceTracker,
 } from "./race";
-import { TRACK, type Track } from "./track";
+import type { Track } from "./track";
+import type { TrackGridDef } from "./track-defs";
 
 /** Griglia di partenza a due colonne: slot pari a lateral negativo, dispari a positivo. */
 export const START_GRID = {
@@ -25,14 +26,18 @@ export interface GridSlot {
   lateral: number;
 }
 
-export function gridSlot(index: number): GridSlot {
+/** La griglia può essere espressa in frazioni di giro o in metri dalla linea di partenza. */
+export function gridSlot(index: number, grid?: Partial<TrackGridDef>): GridSlot {
   const slot = clamp(Math.round(index), 0, START_GRID.SLOTS - 1);
   const row = Math.floor(slot / 2);
   const side = slot % 2 === 0 ? -1 : 1;
+  const frontU = grid?.frontU ?? START_GRID.FRONT_U;
+  const rowStepU = grid?.rowStepU ?? START_GRID.ROW_STEP_U;
+  const lateral = grid?.lateral ?? START_GRID.LATERAL;
   return {
     index: slot,
-    u: wrap01(START_GRID.FRONT_U - row * START_GRID.ROW_STEP_U),
-    lateral: side * START_GRID.LATERAL,
+    u: wrap01(frontU - row * rowStepU),
+    lateral: side * lateral,
   };
 }
 
@@ -60,7 +65,8 @@ export const AI_DRIVING = {
   CORNER_STEP_M: 2,
   CORNER_REF_CURVATURE: 0.035,
   MAX_CORNER_LINE_CUT_M: 3.6,
-  MAX_LINE_OFFSET_M: TRACK.HALF_WIDTH - 2.35,
+  /** Offset laterale massimo storico sul circuito otto; il GP lo ricava dalla propria larghezza. */
+  MAX_LINE_OFFSET_M: 5.05,
   /** Orizzonte di frenata e passo di campionamento della curvatura. */
   BRAKE_HORIZON_M: 72,
   BRAKE_STEP_M: 2,
@@ -109,6 +115,7 @@ export function cornerEntrySpeedLimit(
   brakeDecel: number,
   horizonMeters: number = AI_DRIVING.BRAKE_HORIZON_M,
   stepMeters: number = AI_DRIVING.BRAKE_STEP_M,
+  grades?: ArrayLike<number>,
 ): number {
   const n = curvature.length;
   if (n === 0) return Infinity;
@@ -121,7 +128,11 @@ export function cornerEntrySpeedLimit(
     const idx = ((sampleIndex + offset) % n + n) % n;
     const k = Math.max(curvature[idx], 1e-4);
     const corner = Math.sqrt(lat / k);
-    const allowed = Math.sqrt(corner * corner + 2 * decel * d);
+    // In discesa la gravità aiuta l'auto: la frenata disponibile cala e si stacca prima.
+    // In salita succede il contrario. La pendenza è il componente y della tangente.
+    const grade = grades && grades.length > 0 ? clamp(grades[idx], -0.12, 0.12) : 0;
+    const effectiveDecel = Math.max(0.5, decel + 9.81 * grade);
+    const allowed = Math.sqrt(corner * corner + 2 * effectiveDecel * d);
     if (allowed < limit) limit = allowed;
   }
   return limit;
@@ -154,7 +165,7 @@ export class AIDriver {
   u: number;
   sampleIndex: number;
   recoveries = 0;
-  private raceTracker: RaceTracker = createRaceTracker();
+  private raceTracker: RaceTracker;
 
   private steer = 0;
   private throttle = 0;
@@ -164,6 +175,7 @@ export class AIDriver {
   private readonly brakeDecel: number;
   private readonly maxLatAccel: number;
   private readonly steerResponse: number;
+  private readonly maxLineOffset: number;
   private stuckTime = 0;
   private wrongWayTime = 0;
   private flippedTime = 0;
@@ -178,8 +190,10 @@ export class AIDriver {
     private readonly config: AIDriverConfig,
   ) {
     this.u = wrap01(config.startU);
-    this.sampleIndex = Math.floor(this.u * TRACK.SAMPLES) % TRACK.SAMPLES;
+    this.sampleIndex = Math.floor(this.u * this.track.def.samples) % this.track.def.samples;
     this.reaction = config.reactionTime;
+    this.maxLineOffset = Math.max(2, this.track.halfWidth - 2.35);
+    this.raceTracker = createRaceTracker(this.track.raceLaps);
     this.lineSkill = clamp01(config.lineSkill ?? 0.5);
     this.brakeDecel = clamp(config.brakeDecel ?? 8, 4, 14);
     this.maxLatAccel = clamp(config.maxLatAccel ?? 7.5, 4, 14);
@@ -188,7 +202,7 @@ export class AIDriver {
 
   reset(u = this.config.startU, reaction = this.config.reactionTime): void {
     this.u = wrap01(u);
-    this.sampleIndex = Math.floor(this.u * TRACK.SAMPLES) % TRACK.SAMPLES;
+    this.sampleIndex = Math.floor(this.u * this.track.def.samples) % this.track.def.samples;
     this.reaction = reaction;
     this.steer = 0;
     this.throttle = 0;
@@ -197,7 +211,7 @@ export class AIDriver {
     this.wrongWayTime = 0;
     this.flippedTime = 0;
     this.recoveries = 0;
-    this.raceTracker = createRaceTracker();
+    this.raceTracker = createRaceTracker(this.track.raceLaps);
     this.writeInput(0, 0, 0, false);
   }
 
@@ -259,8 +273,8 @@ export class AIDriver {
     const aheadFrame = this.track.frameAtU(targetU);
     const baseLane = clamp(
       this.config.laneOffset + Math.sin(targetU * TAU + this.config.lanePhase) * this.config.laneSwing,
-      -TRACK.HALF_WIDTH + 2.8,
-      TRACK.HALF_WIDTH - 2.8,
+      -this.track.halfWidth + 2.8,
+      this.track.halfWidth - 2.8,
     );
     const cornerBias = cornerLineBias(
       this.track.signedCurvature,
@@ -268,11 +282,7 @@ export class AIDriver {
       samplesPerMeter,
       this.lineSkill,
     );
-    const lane = clamp(
-      baseLane + cornerBias,
-      -AI_DRIVING.MAX_LINE_OFFSET_M,
-      AI_DRIVING.MAX_LINE_OFFSET_M,
-    );
+    const lane = clamp(baseLane + cornerBias, -this.maxLineOffset, this.maxLineOffset);
     this.tmpTarget.copy(aheadFrame.pos).addScaledVector(aheadFrame.right, lane);
     const steerTarget = clamp(
       steerToPoint(forward.x, forward.z, this.tmpTarget.x - pos.x, this.tmpTarget.z - pos.z) *
@@ -293,6 +303,9 @@ export class AIDriver {
         samplesPerMeter,
         this.maxLatAccel,
         this.brakeDecel,
+        AI_DRIVING.BRAKE_HORIZON_M,
+        AI_DRIVING.BRAKE_STEP_M,
+        this.track.grades,
       ) * integrityFactor;
     let targetSpeed = Math.min(maxSpeed, cornerLimit);
     targetSpeed = Math.max(targetSpeed, 7.5 * integrityFactor);
@@ -335,7 +348,7 @@ export class AIDriver {
     const frame = this.track.frameAtU(u);
     this.car.placeAt(frame, 2.5);
     this.u = u;
-    this.sampleIndex = Math.floor(u * TRACK.SAMPLES) % TRACK.SAMPLES;
+    this.sampleIndex = Math.floor(u * this.track.def.samples) % this.track.def.samples;
     this.steer = 0;
     this.throttle = 0;
     this.brake = 0;

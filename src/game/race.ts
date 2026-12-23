@@ -3,16 +3,18 @@ export const RACE_LAPS = 8;
 export interface RaceTracker {
   started: boolean;
   laps: number;
+  /** Giri previsti dal tracciato: il circuito otto ne fa 8, il GP meno. */
+  targetLaps: number;
 }
 
-export function createRaceTracker(): RaceTracker {
-  return { started: false, laps: 0 };
+export function createRaceTracker(targetLaps = RACE_LAPS): RaceTracker {
+  return { started: false, laps: 0, targetLaps: Math.max(1, Math.round(targetLaps)) };
 }
 
 /**
  * Registra un passaggio in avanti sulla linea di partenza.
  * Il primo passaggio avvia il primo giro; dal secondo in poi completa un giro.
- * Restituisce true quando vengono completati gli 8 giri della gara.
+ * Restituisce true quando vengono completati i giri previsti dal tracciato.
  */
 export function registerStartLineCrossing(tracker: RaceTracker, prevU: number, u: number): boolean {
   if (!(prevU > 0.8 && u < 0.2)) return false;
@@ -21,7 +23,7 @@ export function registerStartLineCrossing(tracker: RaceTracker, prevU: number, u
     return false;
   }
   tracker.laps += 1;
-  return tracker.laps >= RACE_LAPS;
+  return tracker.laps >= tracker.targetLaps;
 }
 
 /** Progresso continuo di gara: cresce senza salti attraverso la linea di partenza. */
@@ -30,7 +32,7 @@ export function raceProgress(tracker: RaceTracker, u: number): number {
 }
 
 export function raceCompleted(tracker: RaceTracker): boolean {
-  return tracker.started && tracker.laps >= RACE_LAPS;
+  return tracker.started && tracker.laps >= tracker.targetLaps;
 }
 
 export interface RaceRankEntry {
