@@ -463,6 +463,14 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `public/manifest.webmanifest` usa percorsi relativi (`start_url`/`scope` `./`) per
   restare compatibile con `base: "./"` di Vite. `display: "fullscreen"`,
   `orientation: "landscape"`, icone 192/512 `any` e una 512 `maskable`.
+- Deploy e anteprime: `.github/workflows/deploy.yml` pubblica la produzione solo da `master`
+  (e da `workflow_run` di `preview.yml`, quindi sempre con ref `master` per rispettare la
+  protezione dell'environment `github-pages`). `.github/workflows/preview.yml` pubblica ogni
+  branch diversa da `master` in `preview/<slug>/` salvando le build nella branch tecnica
+  `preview-assets`. Non spostare il deploy Pages su workflow lanciati direttamente da branch:
+  l'environment lo rifiuta. Le anteprime condividono il dominio con la produzione, quindi
+  `CACHE_PREFIX` in `sw.js` deve restare derivato da `BASE.pathname`; non tornare a un
+  prefisso globale o le anteprime cancellerebbero la cache della produzione.
 - `public/sw.js` viene registrato solo in produzione da `src/pwa.ts`. Precarica
   `index.html`, `fonts.css`, i bundle con hash letti dall'HTML, i font e le icone.
   Se si aggiungono asset critici o font, aggiornare `CORE_FILES`/il parsing o il

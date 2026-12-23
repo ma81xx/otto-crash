@@ -1,0 +1,124 @@
+name: Anteprime branch
+
+on:
+  push:
+    branches-ignore:
+      - master
+      - preview-assets
+  delete:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: preview-store
+  cancel-in-progress: false
+
+env:
+  PREVIEW_STORE_BRANCH: preview-assets
+
+jobs:
+  preview:
+    if: github.event_name != 'delete' || github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'delete' && github.event.repository.default_branch || github.ref }}
+
+      - name: Calcola branch e slug
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "delete" ]; then
+            BRANCH="${{ github.event.ref }}"
+            ACTION="remove"
+          else
+            BRANCH="${{ github.ref_name }}"
+            ACTION="publish"
+          fi
+
+          if [ "$BRANCH" = "master" ] || [ "$BRANCH" = "$PREVIEW_STORE_BRANCH" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Lo slug deve restare stabile tra push e cancellazione della branch.
+          SLUG=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+//; s/-+$//')
+          [ -n "$SLUG" ] || SLUG=branch
+
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
+          echo "action=$ACTION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        if: steps.meta.outputs.skip == 'false' && steps.meta.outputs.action == 'publish'
+        with:
+          node-version: 22
+
+      - name: Test e build anteprima
+        if: steps.meta.outputs.skip == 'false' && steps.meta.outputs.action == 'publish'
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile
+          yarn test
+          yarn build
+          rm -rf /tmp/preview-build
+          cp -R dist /tmp/preview-build
+
+      - name: Aggiorna archivio anteprime
+        if: steps.meta.outputs.skip == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_ACTION: ${{ steps.meta.outputs.action }}
+          PREVIEW_SLUG: ${{ steps.meta.outputs.slug }}
+          PREVIEW_BRANCH: ${{ steps.meta.outputs.branch }}
+        run: |
+          set -euo pipefail
+          AUTH="AUTHORIZATION: bearer ${GH_TOKEN}"
+          REMOTE="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          if git -c http.extraheader="$AUTH" ls-remote --exit-code --heads "$REMOTE" "$PREVIEW_STORE_BRANCH" >/dev/null 2>&1; then
+            git -c http.extraheader="$AUTH" clone -q --depth 1 --branch "$PREVIEW_STORE_BRANCH" "$REMOTE" previews
+          else
+            mkdir -p previews
+            git -C previews init -q
+            git -C previews remote add origin "$REMOTE"
+          fi
+
+          git -C previews config user.name "github-actions[bot]"
+          git -C previews config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C previews config http.extraheader "$AUTH"
+
+          mkdir -p previews/preview
+          if [ "$PREVIEW_ACTION" = "publish" ]; then
+            rm -rf "previews/preview/${PREVIEW_SLUG}"
+            mkdir -p "previews/preview/${PREVIEW_SLUG}"
+            cp -R /tmp/preview-build/. "previews/preview/${PREVIEW_SLUG}/"
+          else
+            rm -rf "previews/preview/${PREVIEW_SLUG}"
+          fi
+
+          cd previews
+          git add -A
+          if git rev-parse --verify HEAD >/dev/null 2>&1; then
+            if git diff --cached --quiet; then
+              echo "Archivio anteprime invariato."
+              exit 0
+            fi
+            # Ogni aggiornamento sostituisce la fotografia dell'archivio: la branch
+            # resta un unico commit e non accumula build vecchie nella cronologia.
+            git checkout -q --orphan "snapshot-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            git add -A
+          else
+            [ -n "$(git ls-files)" ] || {
+              echo "Archivio anteprime invariato."
+              exit 0
+            }
+          fi
+
+          git commit -q -m "anteprima ${PREVIEW_BRANCH} (${PREVIEW_ACTION})"
+          git push -q --force origin "HEAD:refs/heads/${PREVIEW_STORE_BRANCH}"

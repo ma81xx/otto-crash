@@ -26,6 +26,15 @@ Apri il gioco su desktop (Chrome, Edge, Firefox o Safari recenti) con tastiera, 
 
 OTTO è anche una **PWA installabile**: quando il browser lo consente compare **INSTALLA APP** nel menu; in alternativa usa l’installazione dalla barra del browser. Avviata come app parte in schermo intero, in orizzontale, e dopo il primo caricamento funziona anche **offline**. Ogni nuova build viene rilevata e applicata automaticamente: la pagina si ricarica da sola quando il service worker aggiornato prende il controllo, anche nella PWA installata al ritorno in primo piano o al ritorno online. Le funzioni PWA richiedono HTTPS (oppure `localhost`).
 
+### Deploy e anteprime delle branch
+
+- Un push su **`master`** pubblica la produzione su GitHub Pages (`.github/workflows/deploy.yml`).
+- Un push su qualsiasi altra branch pubblica automaticamente un’**anteprima separata** in `/preview/<slug>/`, per esempio `feat/tracciati-multipli` diventa `/preview/feat-tracciati-multipli/` (`.github/workflows/preview.yml`). Lo slug è la branch in minuscolo con i caratteri non alfanumerici sostituiti da `-`.
+- Il workflow delle anteprime salva la build nella branch tecnica **`preview-assets`** (un solo commit fotografia, gestito da GitHub Actions: non va modificata a mano). Il deploy di Pages parte solo dal contesto di `master` tramite `workflow_run`, quindi rispetta la protezione dell’environment `github-pages`.
+- Eliminando la branch, la relativa anteprima viene rimossa. Le PR provenienti da fork non pubblicano anteprime sul repository principale.
+- Ogni anteprima è un sito statico completo e isolato: la cache del service worker include il percorso dello scope, così produzione e anteprime non si cancellano le cache a vicenda.
+- Per pubblicare subito una branch senza aspettare un push si può lanciare manualmente **Anteprime branch** dalle Actions.
+
 ## Comandi
 
 | Azione | Tastiera | Touch (Android) |

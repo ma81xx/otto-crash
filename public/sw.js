@@ -3,9 +3,21 @@
 // sw.js a ogni rilascio, quindi il browser installa il nuovo worker e la PWA
 // aggiorna cache e pagina invece di restare sulla versione precedente.
 const BUILD_ID = "__OTTO_BUILD_ID__";
-const CACHE_PREFIX = "otto-crash-circuit-";
-const CACHE_NAME = `${CACHE_PREFIX}${BUILD_ID}`;
 const BASE = new URL("./", self.location.href);
+
+// Lo scope fa parte del nome della cache: produzione e anteprime sullo stesso
+// dominio non devono cancellarsi a vicenda le cache durante l'attivazione.
+function scopeKey(pathname) {
+  let hash = 2166136261;
+  for (let i = 0; i < pathname.length; i++) {
+    hash ^= pathname.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+const CACHE_PREFIX = `otto-crash-circuit-${scopeKey(BASE.pathname)}-`;
+const CACHE_NAME = `${CACHE_PREFIX}${BUILD_ID}`;
 const INDEX_URL = new URL("index.html", BASE).href;
 const FONT_CSS_URL = new URL("fonts.css", BASE).href;
 const SW_URL = new URL("sw.js", BASE).href;

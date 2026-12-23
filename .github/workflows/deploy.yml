@@ -3,7 +3,9 @@ name: Deploy GitHub Pages
 on:
   push:
     branches: [master]
-  workflow_dispatch:
+  workflow_run:
+    workflows: ["Anteprime branch"]
+    types: [completed]
 
 permissions:
   contents: read
@@ -14,22 +16,65 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  PREVIEW_STORE_BRANCH: preview-assets
+
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: master
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: corepack enable
-      - run: yarn install --frozen-lockfile
-      - run: yarn test
-      - run: yarn build
+
+      - name: Test e build produzione
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile
+          yarn test
+          yarn build
+
+      - name: Aggiungi le anteprime delle branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          AUTH="AUTHORIZATION: bearer ${GH_TOKEN}"
+          REMOTE="https://github.com/${GITHUB_REPOSITORY}.git"
+          mkdir -p dist/preview
+          if git -c http.extraheader="$AUTH" ls-remote --exit-code --heads "$REMOTE" "$PREVIEW_STORE_BRANCH" >/dev/null 2>&1; then
+            git -c http.extraheader="$AUTH" clone -q --depth 1 --branch "$PREVIEW_STORE_BRANCH" "$REMOTE" previews
+            if [ -d previews/preview ]; then
+              cp -R previews/preview/. dist/preview/
+            fi
+          fi
+          touch dist/.nojekyll
+
       - uses: actions/configure-pages@v5
+        id: pages
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
+      - name: Riepilogo deploy
+        shell: bash
+        run: |
+          {
+            echo "### Deploy completato"
+            echo "- Produzione: ${{ steps.pages.outputs.base_url }}/"
+            for dir in dist/preview/*/; do
+              [ -d "$dir" ] || continue
+              slug=$(basename "$dir")
+              echo "- Anteprima \`${slug}\`: ${{ steps.pages.outputs.base_url }}/preview/${slug}/"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: build
