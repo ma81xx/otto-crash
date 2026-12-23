@@ -112,6 +112,51 @@ export function createGravelTexture(): THREE.CanvasTexture {
   return toTexture(canvas);
 }
 
+/** Terra battuta del rally: grana calda, ciottoli e leggere tracce longitudinali. */
+export function createDirtTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = createCanvas(size, size);
+  const rng = mulberry32(6248);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      const large = Math.sin(y * 0.032 + Math.sin(x * 0.041) * 1.8) * 11 + Math.cos(x * 0.055 + y * 0.014) * 7;
+      const grain = (rng() - 0.5) * 24;
+      img.data[i] = 132 + large * 0.85 + grain;
+      img.data[i + 1] = 99 + large * 0.68 + grain * 0.8;
+      img.data[i + 2] = 65 + large * 0.42 + grain * 0.55;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  // Solchi appena accennati lungo il senso di marcia (asse v della texture).
+  for (let i = 0; i < 220; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const len = 14 + rng() * 42;
+    const light = rng() > 0.5;
+    ctx.strokeStyle = light ? `rgba(206,175,132,${0.1 + rng() * 0.16})` : `rgba(62,43,26,${0.12 + rng() * 0.18})`;
+    ctx.lineWidth = 0.8 + rng() * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + (rng() - 0.5) * 5, y + len * 0.5, x + (rng() - 0.5) * 4, y + len);
+    ctx.stroke();
+  }
+  // Ciottoli e grumi chiari sparsi.
+  for (let i = 0; i < 640; i++) {
+    const x = rng() * size;
+    const y = rng() * size;
+    const r = 0.6 + rng() * 1.8;
+    const g = 150 + Math.floor(rng() * 70);
+    ctx.fillStyle = `rgba(${g + 18},${g},${g - 28},${0.28 + rng() * 0.38})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.6 + rng() * 0.5), rng() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return toTexture(canvas);
+}
+
 export function createCheckerTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = createCanvas(512, 128);
   const cols = 16;

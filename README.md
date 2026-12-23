@@ -1,6 +1,6 @@
 # OTTO — Crash Circuit
 
-Un gioco di guida 3D da browser: **otto carrozzerie selezionabili** (dalla supercar alla GT3, dalla berlina sportiva alla 4x4 squadrata), **due tracciati** — il circuito a otto con **incrocio centrale a raso** e il **GP Vallata**, 1,2 km con salite, discese, tornante ed esse — gare contro cinque rivali guidate dall'IA (8 giri sull'otto, 5 sul GP), **tre condizioni meteo** (sole, notte, pioggia), **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
+Un gioco di guida 3D da browser: **otto carrozzerie selezionabili** (dalla supercar alla GT3, dalla berlina sportiva alla 4x4 squadrata), **tre tracciati** — il circuito a otto con **incrocio centrale a raso**, il **GP Vallata**, 1,2 km con salite, discese, tornante ed esse, e il **Rally Alta Valle**, sterrato di montagna con polvere, tornanti e saliscendi — gare contro cinque rivali guidate dall'IA (8 giri sull'otto, 5 sul GP, 4 sul rally), **tre condizioni meteo** (sole, notte, pioggia), **carrozzeria deformabile in tempo reale**, **pannelli e vetri che si staccano** e una **regia slow-motion dinamica**.
 
 ![Stack](https://img.shields.io/badge/Three.js-0.187-black) ![Fisica](https://img.shields.io/badge/Rapier3D-0.21-orange) ![Build](https://img.shields.io/badge/Vite-8-blue)
 
@@ -109,8 +109,8 @@ src/game/
   race.ts                  tracker giri, progresso continuo e classifica di gara
   countdown.ts             fasi e tempi del countdown di partenza (puro, testato)
   fullscreen.ts            Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                 costruzione della pista: asfalto, cordoli, barriere, gantry, terrapieno, pozze
-  track-defs.ts            catalogo dei tracciati (otto, GP), dimensioni, griglia, checkpoint e giri (puro)
+  track.ts                 costruzione della pista: asfalto/sterrato, cordoli, barriere, gantry, terrapieno, pozze
+  track-defs.ts            catalogo dei tracciati (otto, GP, rally), dimensioni, griglia, checkpoint e giri (puro)
   track-shape.ts           centrolinea, profilo altimetrico, curvatura e validazioni geometriche (puro)
   environment.ts           cielo shader, luci, prato, colline, alberi, tribuna, torri, meteo notturno
   weather.ts               tipi e configurazioni meteo, budget pioggia/spruzzi (puro, testato)
@@ -122,7 +122,7 @@ src/game/
   deformation.ts           funzione pura di ammaccatura plastica
   fracture.ts              frammentazione griglie in schegge
   debris.ts                pool di detriti rigidi con limiti e scadenze
-  effects.ts               particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, gomme
+  effects.ts               particelle (scintille/fumo/spruzzi/polvere), pioggia GPU, lampi, gomme
   wall-scrape.ts           strisciamento e rallentamento progressivo contro i muretti
   audio.ts                 sintesi Web Audio
   camera.ts                inseguimento, orbita touch attorno all'auto, menu, regia slow-motion
@@ -131,7 +131,7 @@ src/game/
   performance.ts           scala iniziale e risoluzione adattiva per device modesti
   touch.ts                 comandi touch multi-dito e rilevamento dispositivo
   ui.ts                    DOM/HUD
-  textures.ts              texture procedurali (asfalto, erba, ghiaia, banner...)
+  textures.ts              texture procedurali (asfalto, terra battuta, erba, ghiaia, banner...)
 tests/deformation.test.ts  test unitari su deformazione, frattura, tempo
 tests/input.test.ts        test unitari su comandi touch e smorzamento assi
 tests/ai.test.ts           test unitari su griglia di partenza e sterzo IA
@@ -152,14 +152,14 @@ tests/tracks.test.ts        test unitari su catalogo, geometria e pendenze dei t
 - La deformazione è un **modello ibrido**, non un soft-body FEM completo: il telaio resta un corpo rigido Rapier e la lamiera è una mesh ad alta densità deformata plasticamente dagli impulsi reali di collisione. Questo permette di mantenere stabilità e 60 fps con detriti e rallentatore attivi.
 - Tutti i modelli condividono lo stesso telaio fisico (collider, masse, sospensioni a ray-cast e `WHEEL_SPECS`): cambiano solo geometria, vernice, cerchi e dettagli visivi, con un eventuale `outset` visivo delle ruote. Ogni carrozzeria deve comunque esporre gli stessi id di pannelli (`hood`, `frontBumper`, `fender-sx/dx`, `door-sx/dx`, `quarter-sx/dx`, `roof`, `rearDeck`, `rearBumper`), vetri (`windshield`, `rearGlass`, `sideGlass-sx/dx`) e parti con prefissi `headlight`, `taillight`, `mirror`, più un pezzo caratteristico. `Game.setCarModel()` sostituisce l'auto del giocatore ricreandola con lo stesso telaio, preservando posa e velocità fuori dal menu, ripulendo detriti e risorse e aggiornando la mappa dei collider. Il pilota automatico (`src/game/ai.ts`) segue la linea della pista con offset personale e taglio dell'interno (`cornerLineBias` sulla `signedCurvature` precalcolata), frena in base a `cornerEntrySpeedLimit` e si ricolloca in pista se viene ribaltato o bloccato. Ogni rivale ha un proprio profilo in `RIVAL_PROFILES` (linea, frenata, tenuta in curva, sterzo, ritmo) e una carrozzeria dedicata: non uniformare i profili. I detriti sono separati per auto tramite un prefisso sull'id sorgente, così il ripristino di una vettura non rimuove i pezzi delle altre.
 - La gara usa un tracker per auto (`src/game/race.ts`): il primo passaggio sulla linea avvia il primo giro, i successivi completano i giri; progresso continuo `laps + u` e classifica per posizione. I marker sopra le rivali sono DOM proiettati dalla camera e si sovrappongono il meno possibile; la gara finisce al primo che completa i giri previsti dal tracciato (8 sull'otto, 5 sul GP). Un'auto con integrità ≤ 0,5% è considerata distrutta (`Car.isWrecked`): non riceve coppia, frena e non viene recuperata.
-- I tracciati sono descritti in `track-defs.ts`; il GP è un anello chiuso senza incroci con quota zero su partenza e griglia e saliscendi fino a circa 5,8 m con pendenza massima ~4,5% e raccordi verticali ampi. `Track` segue la pendenza con asfalto, cordoli, muri, collisioni, gantry e pozze; sui tratti in quota un terrapieno erboso raccorda la pista al prato. L'IA considera la pendenza nella frenata (`cornerEntrySpeedLimit` con `grades`), la camera usa la quota reale e la griglia, i checkpoint e i giri arrivano dal profilo.
+- I tracciati sono descritti in `track-defs.ts`; il GP e il Rally Alta Valle sono anelli chiusi senza incroci con quota zero su partenza e griglia e raccordi verticali ampi. Il GP sale fino a circa 5,8 m; il rally è uno sterrato di montagna con saliscendi fino a circa 6,9 m, curve più strette e fondo in terra battuta. Il campo `surface` (`asphalt` / `dirt`) decide la resa: sul rally niente cordoli o linee verniciate, barriere in legno, fondo procedurale e polvere leggera dalle ruote. La guida resta identica all'asfalto: lo sterrato è solo visivo. `Track` segue la pendenza con collisioni, gantry e pozze; sui tratti in quota un terrapieno erboso raccorda la pista al prato. L'IA considera la pendenza nella frenata (`cornerEntrySpeedLimit` con `grades`), la camera usa la quota reale e la griglia, i checkpoint e i giri arrivano dal profilo.
 - L'incrocio centrale del circuito a otto è a raso: `Track` interrompe barriere, cordoli, linee e ghiaia attorno al centro e copre la sovrapposizione dei due nastri d'asfalto con piastre di raccordo. Il GP non ha incroci e mantiene i muri continui.
 - La scelta della pista è nel menu e nella pausa (`PISTA`), viene salvata in `otto.track.v1` e ricrea mondo fisico, ambiente e auto. Dal menu aggiorna subito l'anteprima; dalla pausa la gara riparte da zero dalla griglia del nuovo tracciato. In gara il cambio resta bloccato. I migliori giri sono separati per pista.
 - La fisica gira a **120 Hz** con accumulatore e rendering interpolato dal vsync; il rallentatore rallenta solo il tempo simulato. Il delta reale è limitato a `8 / 120 s`, così fino a ~15 fps la simulazione non perde tempo.
 - La qualità `Prestazioni` usa una risoluzione dinamica: parte a `0.65×` su ≤4 core/3 GB, `0.8×` su ≤6 core/4 GB e `0.85×` su touch, scende di 0.1× se gli FPS restano sotto 42 per 2 s e risale di 0.1× se restano sopra 56 per 5 s (minimo 0.6×). Le auto uniscono le parti statiche per materiale e i cerchi in un'unica mesh, mantenendo separati solo pannelli deformabili, parti staccabili e vetri; su touch HUD e pulsanti evitano il blur di sfondo e l'HUD si aggiorna a 20 Hz.
 - I contatti vengono letti da `EventQueue` di Rapier e i punti d'impatto dai manifold; il punto viene congelato nello spazio locale dell'auto al momento dell'urto, così il danno resta coerente anche se il telaio si muove prima della fine della raffica.
 - I detriti hanno un tetto massimo (88 schegge di vetro, 132 corpi totali) e scadenze automatiche per evitare accumuli di memoria.
-- Il meteo è puramente visivo (la fisica non cambia): `weather.ts` definisce le configurazioni di cielo, luci e materiali; `Environment.setWeather()` aggiorna cielo, nebbia, luci e mappe d'ambiente in cache; `Track.setWet()` regola asfalto, cordoli, guardrail e pozze; `Car.setHeadlights()`/`setRain()` gestiscono fari e spruzzi. Le mappe d'ambiente PMREM vengono generate una sola volta per condizione e riutilizzate.
+- Il meteo è puramente visivo (la fisica non cambia): `weather.ts` definisce le configurazioni di cielo, luci e materiali; `Environment.setWeather()` aggiorna cielo, nebbia, luci e mappe d'ambiente in cache; `Track.setWet()` regola asfalto/terra, cordoli, guardrail e pozze; `Car.setHeadlights()`/`setRain()`/`setDirt()` gestiscono fari, spruzzi e polvere. Le mappe d'ambiente PMREM vengono generate una sola volta per condizione e riutilizzate.
 - I suoni non usano file esterni (tutto è sintetizzato in Web Audio); i font sono inclusi in `public/fonts`.
 - Il gioco supporta tastiera su desktop e comandi touch multi-dito su smartphone Android in orizzontale. L'interfaccia touch usa Pointer Events, `env(safe-area-inset-*)` e viewport dinamica, con HUD compatta e pulsanti separati per non coprire la guida. L'indicatore unico contagiri/velocità/marcia è in alto al centro su touch e in basso a sinistra su desktop; i pulsanti sterzo, GAS e FRENO sono più larghi per essere comodi con i pollici.
 - La PWA usa `public/manifest.webmanifest` (`display: fullscreen`, `orientation: landscape`, icone 192/512 e maskable) e `public/sw.js`. Il service worker viene registrato solo nella build di produzione: precarica `index.html`, `fonts.css`, bundle con hash, font e icone; poi serve le navigazioni con rete-first e gli asset con cache-first. Le risposte ricostruite da testo rimuovono gli header di compressione originali per evitare pagine vuote offline.

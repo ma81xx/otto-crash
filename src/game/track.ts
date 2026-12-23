@@ -6,6 +6,7 @@ import {
   createAsphaltTexture,
   createBannerTexture,
   createCheckerTexture,
+  createDirtTexture,
   createGravelTexture,
   createGrassTexture,
 } from "./textures";
@@ -336,10 +337,11 @@ function buildBarrierGeometry(samples: TrackSample[], def: TrackDef): THREE.Buff
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
-  const concrete = new THREE.Color(0x4b505f);
-  const dark = new THREE.Color(0x2f3442);
-  const stripeA = new THREE.Color(0xff5b1f);
-  const stripeB = new THREE.Color(0xf2eadb);
+  const dirt = def.surface === "dirt";
+  const concrete = new THREE.Color(dirt ? 0x6b5136 : 0x4b505f);
+  const dark = new THREE.Color(dirt ? 0x453321 : 0x2f3442);
+  const stripeA = new THREE.Color(dirt ? 0xc23a24 : 0xff5b1f);
+  const stripeB = new THREE.Color(dirt ? 0xeadfc6 : 0xf2eadb);
   const totalH = def.wallLower + def.wallUpper;
   const inner = def.wallOffset;
   const outer = def.wallOffset + def.wallThickness;
@@ -414,12 +416,13 @@ export class Track {
   readonly staticSurfaces = new Map<number, StaticSurface>();
 
   private roadMat!: THREE.MeshStandardMaterial;
-  private kerbMat!: THREE.MeshStandardMaterial;
-  private lineMat!: THREE.MeshStandardMaterial;
+  private kerbMat: THREE.MeshStandardMaterial | null = null;
+  private lineMat: THREE.MeshStandardMaterial | null = null;
   private barrierMat!: THREE.MeshStandardMaterial;
   private gravelMat!: THREE.MeshStandardMaterial;
   private puddleMesh!: THREE.Mesh;
   private puddleMat!: THREE.ShaderMaterial;
+  private readonly dirt: boolean;
   private wet = false;
   private startRedMat: THREE.MeshBasicMaterial | null = null;
   private startGreenMat: THREE.MeshBasicMaterial | null = null;
@@ -429,6 +432,7 @@ export class Track {
     private readonly world: RAPIER.World,
     readonly def: TrackDef,
   ) {
+    this.dirt = def.surface === "dirt";
     const built = buildSamples(def);
     this.samples = built.samples;
     this.length = built.length;
@@ -504,12 +508,13 @@ export class Track {
   }
 
   private buildRoad(): void {
-    const tex = createAsphaltTexture();
+    const tex = this.dirt ? createDirtTexture() : createAsphaltTexture();
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      color: 0xc9ccd4,
-      roughness: 0.92,
-      metalness: 0.02,
+      color: this.dirt ? 0xe4d3bd : 0xc9ccd4,
+      roughness: this.dirt ? 1 : 0.92,
+      metalness: this.dirt ? 0 : 0.02,
+      envMapIntensity: this.dirt ? 0.35 : 1,
     });
     this.roadMat = mat;
     const geo = buildRibbonGeometry(
@@ -517,11 +522,11 @@ export class Track {
       -this.def.halfWidth,
       this.def.halfWidth,
       0,
-      2.4,
-      6.8,
+      this.dirt ? 2.1 : 2.4,
+      this.dirt ? 7.6 : 6.8,
     );
     const road = new THREE.Mesh(geo, mat);
-    road.name = "asphalt";
+    road.name = this.dirt ? "dirt-road" : "asphalt";
     road.receiveShadow = true;
     this.group.add(road);
 
@@ -548,7 +553,7 @@ export class Track {
     const gravelTex = createGravelTexture();
     const gravelMat = new THREE.MeshStandardMaterial({
       map: gravelTex,
-      color: 0xcbbda6,
+      color: this.dirt ? 0xc9b08d : 0xcbbda6,
       roughness: 1,
     });
     this.gravelMat = gravelMat;
@@ -632,6 +637,7 @@ export class Track {
   }
 
   private buildKerbsAndLines(): void {
+    if (this.dirt) return;
     const kerbMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
       roughness: 0.7,
@@ -960,25 +966,37 @@ export class Track {
     this.group.add(this.puddleMesh);
   }
 
-  /** Bagnato: asfalto più scuro e lucido, cordoli/guardrail riflettenti e pozze attive. */
+  /** Bagnato: asfalto o terra più scuri e lucidi, cordoli/guardrail riflettenti e pozze attive. */
   setWet(wet: boolean): void {
     if (this.wet === wet) return;
     this.wet = wet;
     const r = this.roadMat;
-    r.color.setHex(wet ? 0x6b7583 : 0xc9ccd4);
-    r.roughness = wet ? 0.28 : 0.92;
-    r.metalness = wet ? 0.12 : 0.02;
-    r.envMapIntensity = wet ? 1.25 : 1;
+    if (this.dirt) {
+      r.color.setHex(wet ? 0x9f8a72 : 0xe4d3bd);
+      r.roughness = wet ? 0.46 : 1;
+      r.metalness = wet ? 0.04 : 0;
+      r.envMapIntensity = wet ? 1.05 : 0.35;
+    } else {
+      r.color.setHex(wet ? 0x6b7583 : 0xc9ccd4);
+      r.roughness = wet ? 0.28 : 0.92;
+      r.metalness = wet ? 0.12 : 0.02;
+      r.envMapIntensity = wet ? 1.25 : 1;
+    }
 
-    this.lineMat.color.setHex(wet ? 0xb8bec6 : 0xe9e5dc);
-    this.lineMat.roughness = wet ? 0.35 : 0.62;
-    this.lineMat.envMapIntensity = wet ? 1.1 : 1;
+    if (this.lineMat) {
+      this.lineMat.color.setHex(wet ? 0xb8bec6 : 0xe9e5dc);
+      this.lineMat.roughness = wet ? 0.35 : 0.62;
+      this.lineMat.envMapIntensity = wet ? 1.1 : 1;
+    }
 
-    this.kerbMat.roughness = wet ? 0.36 : 0.7;
-    this.kerbMat.envMapIntensity = wet ? 1.2 : 1;
+    if (this.kerbMat) {
+      this.kerbMat.roughness = wet ? 0.36 : 0.7;
+      this.kerbMat.envMapIntensity = wet ? 1.2 : 1;
+    }
     this.barrierMat.roughness = wet ? 0.44 : 0.68;
     this.barrierMat.envMapIntensity = wet ? 1.15 : 1;
-    this.gravelMat.color.setHex(wet ? 0x8f8474 : 0xcbbda6);
+    if (this.dirt) this.gravelMat.color.setHex(wet ? 0x82705b : 0xc9b08d);
+    else this.gravelMat.color.setHex(wet ? 0x8f8474 : 0xcbbda6);
     this.puddleMesh.visible = wet;
   }
 

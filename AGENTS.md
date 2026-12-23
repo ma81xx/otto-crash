@@ -48,8 +48,8 @@ src/game/
   race.ts                   giri di gara, progresso continuo e classifica (testata)
   countdown.ts              fasi e tempi del countdown di partenza (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
-  track.ts                  costruzione pista da profilo: asfalto, cordoli, barriere, gantry, terrapieno, pozze
-  track-defs.ts             catalogo tracciati (otto, GP Vallata), dimensioni, griglia, checkpoint, giri (puro)
+  track.ts                  costruzione pista da profilo: asfalto/sterrato, cordoli, barriere, gantry, terrapieno, pozze
+  track-defs.ts             catalogo tracciati (otto, GP Vallata, Rally Alta Valle), dimensioni, griglia, checkpoint, giri (puro)
   track-shape.ts            centrolinea, quota, curvatura e validazioni geometriche dei tracciati (puro)
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
   weather.ts                tipi/configurazioni meteo e budget pioggia/spruzzi (testata)
@@ -61,7 +61,7 @@ src/game/
   deformation.ts            funzione pura di ammaccatura plastica (testata)
   fracture.ts               frammentazione griglie in schegge (testata)
   debris.ts                 corpi rigidi di detriti: spawn, limiti, scadenze, pulizia
-  effects.ts                particelle (scintille/fumo/spruzzi), pioggia GPU, lampi, segni di gomma
+  effects.ts                particelle (scintille/fumo/spruzzi/polvere), pioggia GPU, lampi, segni di gomma
   wall-scrape.ts            urti radenti contro i muretti: strisciamento e rallentamento (testato)
   audio.ts                  sintesi Web Audio
   camera.ts                 inseguimento, orbita touch, menu, regia slow-motion
@@ -147,14 +147,18 @@ docs/screenshots/           screenshot usati nel README (versionati)
 
 ### Crash derby, griglia e IA
 
-- Ci sono due tracciati in `track-defs.ts`: `otto` (piatto, 8 giri, incrocio a raso) e `gp`
+- Ci sono tre tracciati in `track-defs.ts`: `otto` (piatto, 8 giri, incrocio a raso), `gp`
   (anello chiuso di ~1,2 km, 5 giri, salite/discese fino a ~5,8 m, pendenza max ~4,5%, niente
-  incroci). Griglia, checkpoint, giri, larghezze e `elevated` arrivano dal profilo: non
-  riportare `Game`, `AI`, `Track` o `Environment` a costanti globali del solo otto. Il GP
-  deve restare senza auto-intersezioni, con raggio minimo ≥ 24 m, partenza/griglia in piano,
-  pendenza ≤ 5% e curvatura verticale ≤ 0,0011 1/m (raccordi ampi: dossi stretti fanno
-  toccare il fondo e sbandare), e spazio per il terrapieno; `tests/tracks.test.ts` verifica
-  questi vincoli. I collider telaio dell'auto stanno ~18 cm sopra l'asfalto a riposo per
+  incroci) e `rally` (sterrato di montagna di ~1,1 km, 4 giri, saliscendi fino a ~6,9 m,
+  curve strette ma senza incroci). Griglia, checkpoint, giri, larghezze, `surface` ed
+  `elevated` arrivano dal profilo: non riportare `Game`, `AI`, `Track` o `Environment` a
+  costanti globali del solo otto. GP e rally devono restare senza auto-intersezioni, con
+  raggio minimo ≥ 24 m, partenza/griglia in piano, pendenza ≤ 5% e curvatura verticale
+  ≤ 0,0011 1/m (raccordi ampi: dossi stretti fanno toccare il fondo e sbandare), e spazio
+  per il terrapieno; `tests/tracks.test.ts` verifica questi vincoli. Lo sterrato è solo
+  visivo: `surface: "dirt"` sceglie terra battuta procedurale, niente cordoli/linee,
+  barriere in legno e polvere dalle ruote (`Car.setDirt` → `Effects.emitDust`), ma fisica,
+  aderenza e danni restano identici all'asfalto. I collider telaio dell'auto stanno ~18 cm sopra l'asfalto a riposo per
   evitare contatti fantasma con la strada in appoggio: non riabbassarli a -0,1 senza
   ricollaudare frenate e saliscendi. `Track` orienta
   muri, gantry e pozze sulla pendenza, costruisce il terrapieno erboso e `groundHeightNear`
@@ -271,7 +275,9 @@ docs/screenshots/           screenshot usati nel README (versionati)
   `Game.applyWeather()` orchestra `env.setWeather`, `track.setWet`, `effects.setRain`,
   `car.setHeadlights`, `car.setRain`, `audio.setRain` e `ui.setWeather`; non saltare
   nessuno di questi passaggi, altrimenti menu e sessione restano incoerenti.
-- `Sole` deve restare identico al tramonto originale (stessi colori, luci, nebbia).
+- `Sole` deve restare identico al tramonto originale (stessi colori, luci, nebbia). In
+  `PIOGGIA` sullo sterrato la terra si scurisce e lucida come fango; la polvere resta
+  attiva anche con tempo asciutto, con lo stesso budget degli spruzzi.
 - `Notte`: niente luci dinamiche extra. Di giorno i fari restano spenti (`headlightEmissive(0)`);
   con notte/pioggia si accendono e proiettano a terra due ventagli additivi che partono dal
   paraurti, si allargano e sfumano in lontananza (texture condivisa in `textures.ts`).

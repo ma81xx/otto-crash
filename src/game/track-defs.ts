@@ -3,9 +3,10 @@
  * Ogni pista descrive geometria, dimensioni, griglia, checkpoint e giri.
  */
 
-export type TrackId = "otto" | "gp";
+export type TrackId = "otto" | "gp" | "rally";
+export type TrackSurface = "asphalt" | "dirt";
 
-export const TRACK_IDS: readonly TrackId[] = ["otto", "gp"] as const;
+export const TRACK_IDS: readonly TrackId[] = ["otto", "gp", "rally"] as const;
 
 export interface TrackGridDef {
   frontU: number;
@@ -20,6 +21,8 @@ export interface TrackDef {
   tagline: string;
   /** "eight": formula storica dell'otto; "spline": circuito chiuso da punti di controllo. */
   layout: "eight" | "spline";
+  /** Fondo della pista: l'asfalto resta invariato, lo sterrato cambia solo resa ed effetti. */
+  surface: TrackSurface;
   samples: number;
   halfWidth: number;
   kerbWidth: number;
@@ -45,6 +48,11 @@ const GP_FRONT_U = 0.993;
 const GP_ROW_STEP_U = 7.2 / 1208;
 const GP_SPAWN_U = GP_FRONT_U - 2 * GP_ROW_STEP_U;
 
+const RALLY_LENGTH = 1135.6;
+const RALLY_FRONT_U = 0.985;
+const RALLY_ROW_STEP_U = 7.2 / RALLY_LENGTH;
+const RALLY_SPAWN_U = RALLY_FRONT_U - 2 * RALLY_ROW_STEP_U;
+
 export const TRACK_DEFS: Record<TrackId, TrackDef> = {
   otto: {
     id: "otto",
@@ -52,6 +60,7 @@ export const TRACK_DEFS: Record<TrackId, TrackDef> = {
     buttonLabel: "OTTO",
     tagline: "L'incrocio a raso originale: due rami, una sola traiettoria.",
     layout: "eight",
+    surface: "asphalt",
     samples: 640,
     halfWidth: 7.4,
     kerbWidth: 0.8,
@@ -74,6 +83,7 @@ export const TRACK_DEFS: Record<TrackId, TrackDef> = {
     buttonLabel: "GP VALLATA",
     tagline: "Salite, discese, tornante ed esse: il tracciato da gara.",
     layout: "spline",
+    surface: "asphalt",
     samples: 1024,
     halfWidth: 8.2,
     kerbWidth: 0.9,
@@ -131,15 +141,74 @@ export const TRACK_DEFS: Record<TrackId, TrackDef> = {
       [0.99, 0],
     ],
   },
+  rally: {
+    id: "rally",
+    name: "RALLY ALTA VALLE",
+    buttonLabel: "RALLY",
+    tagline: "Terra battuta, tornanti e saliscendi: il rally di montagna.",
+    layout: "spline",
+    surface: "dirt",
+    samples: 960,
+    halfWidth: 7.1,
+    kerbWidth: 0,
+    wallOffset: 9.3,
+    wallThickness: 0.26,
+    wallLower: 0.56,
+    wallUpper: 0.26,
+    startU: 0,
+    spawnU: RALLY_SPAWN_U,
+    cpUs: [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875],
+    crossingUs: [],
+    crossingClearRadius: 0,
+    raceLaps: 4,
+    elevated: true,
+    grid: { frontU: RALLY_FRONT_U, rowStepU: RALLY_ROW_STEP_U, lateral: 2.6 },
+    controlPoints: [
+      [0, 0],
+      [0, 63],
+      [0, 126],
+      [35, 175],
+      [98, 189],
+      [154, 161],
+      [182, 112],
+      [189, 63],
+      [168, 21],
+      [126, 7],
+      [105, -35],
+      [126, -84],
+      [175, -105],
+      [203, -147],
+      [175, -203],
+      [119, -224],
+      [56, -203],
+      [21, -154],
+      [0, -91],
+      [0, -42],
+    ],
+    // Quota zero su partenza, griglia e arrivo; salite e discese fino a ~6,9 m
+    // con raccordi lunghi (pendenza max ~4,5%, curvatura verticale ≤ 0,0011 1/m).
+    elevationNodes: [
+      [0.11, 0],
+      [0.33, 6.9],
+      [0.55, 2.3],
+      [0.77, 5.75],
+      [0.94, 0],
+    ],
+  },
 };
 
 export const TRACK_CATALOG: Record<TrackId, { name: string; buttonLabel: string; tagline: string }> = {
   otto: { name: TRACK_DEFS.otto.name, buttonLabel: TRACK_DEFS.otto.buttonLabel, tagline: TRACK_DEFS.otto.tagline },
   gp: { name: TRACK_DEFS.gp.name, buttonLabel: TRACK_DEFS.gp.buttonLabel, tagline: TRACK_DEFS.gp.tagline },
+  rally: {
+    name: TRACK_DEFS.rally.name,
+    buttonLabel: TRACK_DEFS.rally.buttonLabel,
+    tagline: TRACK_DEFS.rally.tagline,
+  },
 };
 
 export function isTrackId(value: unknown): value is TrackId {
-  return value === "otto" || value === "gp";
+  return value === "otto" || value === "gp" || value === "rally";
 }
 
 export function parseTrackId(value: string | null | undefined, fallback: TrackId = "otto"): TrackId {

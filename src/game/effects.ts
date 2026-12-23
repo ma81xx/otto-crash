@@ -393,6 +393,36 @@ export class Effects {
     }
   }
 
+  /** Polvere chiara sollevata dalle ruote sullo sterrato: stesso pool leggero degli spruzzi. */
+  emitDust(point: THREE.Vector3, velocity: THREE.Vector3, intensity = 0.5, count = 1): void {
+    const s = clamp01(intensity);
+    for (let i = 0; i < count; i++) {
+      if (this.spray.length >= this.sprayLimit) this.spray.shift();
+      const r = this.sprayRng;
+      const life = 0.55 + r() * 0.55;
+      const shade = 0.82 + r() * 0.22;
+      const scale = 0.85 + s * 0.65;
+      this.spray.push({
+        x: point.x + (r() - 0.5) * 0.34,
+        y: point.y + 0.08 + r() * 0.16,
+        z: point.z + (r() - 0.5) * 0.34,
+        vx: velocity.x * 0.8 + (r() - 0.5) * 2.4,
+        vy: 0.55 + r() * 1.15 + s * 0.75,
+        vz: velocity.z * 0.8 + (r() - 0.5) * 2.4,
+        life,
+        maxLife: life,
+        size0: (0.22 + r() * 0.16) * scale,
+        size1: (0.85 + r() * 0.55) * scale,
+        alpha: (0.12 + s * 0.14) * (0.75 + r() * 0.35),
+        r: shade * 0.76,
+        g: shade * 0.63,
+        b: shade * 0.46,
+        drag: 0.988,
+        gravity: -0.35,
+      });
+    }
+  }
+
   /** Aggiorna tempo e posizione della pioggia: il volume segue la telecamera. */
   updateRain(time: number, camera: THREE.Camera): void {
     if (!this.rainActive) return;

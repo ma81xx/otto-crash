@@ -2555,7 +2555,7 @@ kbd {
   }
 }
 
-/* Selettore del tracciato: stesso linguaggio del selettore auto, con due piste. */
+/* Selettore del tracciato: stesso linguaggio del selettore auto, con tre piste. */
 
 .track-picker {
   display: flex;

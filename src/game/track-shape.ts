@@ -25,9 +25,8 @@ export function elevationAt(u: number, nodes: readonly (readonly [number, number
   if (nodes.length === 0) return 0;
   const uu = wrap01(u);
   const sorted = [...nodes].sort((a, b) => a[0] - b[0]);
-  let prev = sorted[sorted.length - 1];
-  let prevU = prev[0] - 1;
-  let next = sorted[0];
+  const prev = sorted[sorted.length - 1];
+  const next = sorted[0];
   for (let i = 0; i < sorted.length; i++) {
     const a = sorted[i];
     const b = sorted[(i + 1) % sorted.length];
@@ -39,8 +38,8 @@ export function elevationAt(u: number, nodes: readonly (readonly [number, number
       return a[1] + (b[1] - a[1]) * s;
     }
   }
-  // Avvolgimento tra l'ultimo nodo e il primo dell'iterazione successiva.
-  const t = (uu + 1 - prevU) / Math.max(1e-6, next[0] + 1 - prevU);
+  // Avvolgimento tra l'ultimo nodo e il primo quando il primo nodo non è a u = 0.
+  const t = (uu + 1 - prev[0]) / Math.max(1e-6, next[0] + 1 - prev[0]);
   const s = t * t * (3 - 2 * t);
   return prev[1] + (next[1] - prev[1]) * s;
 }

@@ -10,6 +10,7 @@ import {
 import {
   buildTrackShape,
   countSelfIntersections,
+  elevationAt,
   maxAbsGrade,
   maxElevation,
   maxVerticalCurvature,
@@ -19,24 +20,32 @@ import {
 import { createRaceTracker, raceCompleted, registerStartLineCrossing } from "../src/game/race";
 
 describe("catalogo dei tracciati", () => {
-  it("contiene il circuito otto e il GP, con parsing e ciclo stabili", () => {
-    expect(TRACK_IDS).toEqual(["otto", "gp"]);
+  it("contiene otto, GP e rally, con parsing e ciclo stabili", () => {
+    expect(TRACK_IDS).toEqual(["otto", "gp", "rally"]);
     expect(isTrackId("gp")).toBe(true);
+    expect(isTrackId("rally")).toBe(true);
     expect(isTrackId("monza")).toBe(false);
     expect(parseTrackId("gp")).toBe("gp");
+    expect(parseTrackId("rally")).toBe("rally");
     expect(parseTrackId("sconosciuto")).toBe("otto");
     expect(cycleTrackId("otto")).toBe("gp");
-    expect(cycleTrackId("gp")).toBe("otto");
-    expect(cycleTrackId("otto", -1)).toBe("gp");
+    expect(cycleTrackId("gp")).toBe("rally");
+    expect(cycleTrackId("rally")).toBe("otto");
+    expect(cycleTrackId("otto", -1)).toBe("rally");
   });
 
-  it("GP è più lungo dell'otto e ha giri propri", () => {
+  it("GP e rally sono più lunghi dell'otto e hanno giri propri", () => {
     const otto = buildTrackShape(TRACK_DEFS.otto);
     const gp = buildTrackShape(TRACK_DEFS.gp);
+    const rally = buildTrackShape(TRACK_DEFS.rally);
     expect(gp.length).toBeGreaterThan(1100);
     expect(gp.length).toBeLessThan(1400);
     expect(gp.length).toBeGreaterThan(otto.length * 1.8);
     expect(TRACK_DEFS.gp.raceLaps).toBeLessThan(TRACK_DEFS.otto.raceLaps);
+    expect(rally.length).toBeGreaterThan(1100);
+    expect(rally.length).toBeLessThan(1300);
+    expect(TRACK_DEFS.rally.raceLaps).toBeLessThan(TRACK_DEFS.gp.raceLaps);
+    expect(TRACK_DEFS.rally.surface).toBe("dirt");
   });
 });
 
@@ -87,6 +96,65 @@ describe("geometria del GP", () => {
       expect(gp.points[i].y).toBeLessThan(0.15);
       expect(Math.abs(slot.lateral)).toBeLessThan(TRACK_DEFS.gp.halfWidth - 2);
     }
+  });
+});
+
+describe("geometria del rally", () => {
+  const rally = buildTrackShape(TRACK_DEFS.rally);
+
+  it("è un anello chiuso senza incroci, con curve percorribili", () => {
+    expect(rally.points).toHaveLength(TRACK_DEFS.rally.samples);
+    expect(countSelfIntersections(rally.points)).toBe(0);
+    expect(minTurnRadius(rally.points)).toBeGreaterThanOrEqual(24);
+  });
+
+  it("ha salite e discese da montagna ma dolci, e torna in piano su partenza e griglia", () => {
+    expect(maxElevation(rally.points)).toBeGreaterThan(6.5);
+    expect(maxAbsGrade(rally.points)).toBeLessThanOrEqual(0.05);
+    expect(maxVerticalCurvature(rally.points)).toBeLessThanOrEqual(0.0011);
+    const n = rally.points.length;
+    let gridMin = Infinity;
+    let gridMax = -Infinity;
+    for (let k = 0; k <= 24; k++) {
+      const i = (n - k) % n;
+      gridMin = Math.min(gridMin, rally.points[i].y);
+      gridMax = Math.max(gridMax, rally.points[i].y);
+    }
+    for (let k = 0; k <= 40; k++) {
+      gridMin = Math.min(gridMin, rally.points[k].y);
+      gridMax = Math.max(gridMax, rally.points[k].y);
+    }
+    expect(gridMax - gridMin).toBeLessThan(0.2);
+    expect(rally.points[0].x).toBeCloseTo(0, 6);
+    expect(rally.points[0].z).toBeCloseTo(0, 6);
+  });
+
+  it("lascia spazio tra tratti non adiacenti per il terrapieno", () => {
+    const clearance = minNonAdjacentClearance(rally.points, 90);
+    expect(clearance).toBeGreaterThan((TRACK_DEFS.rally.wallOffset + TRACK_DEFS.rally.wallThickness + 12) * 2);
+  });
+
+  it("la griglia del rally sta tutta sul rettilineo in piano", () => {
+    const slots = Array.from({ length: START_GRID.SLOTS }, (_, i) => gridSlot(i, TRACK_DEFS.rally.grid));
+    expect(slots[START_GRID.PLAYER_SLOT].u).toBeCloseTo(TRACK_DEFS.rally.spawnU, 8);
+    expect(slots[0].u).toBeGreaterThan(slots[2].u);
+    expect(slots[2].u).toBeGreaterThan(slots[4].u);
+    const n = rally.points.length;
+    for (const slot of slots) {
+      const i = Math.floor(slot.u * n) % n;
+      expect(rally.points[i].y).toBeLessThan(0.15);
+      expect(Math.abs(slot.lateral)).toBeLessThan(TRACK_DEFS.rally.halfWidth - 2);
+    }
+  });
+
+  it("la quota periodica interpola correttamente anche senza un nodo a u = 0", () => {
+    const nodes = [
+      [0.2, 0],
+      [0.7, 10],
+    ] as const;
+    expect(elevationAt(0.05, nodes)).toBeCloseTo(2.16, 5);
+    expect(elevationAt(0.7, nodes)).toBeCloseTo(10, 8);
+    expect(elevationAt(0.2, nodes)).toBeCloseTo(0, 8);
   });
 });
 

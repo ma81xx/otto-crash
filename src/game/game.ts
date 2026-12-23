@@ -730,9 +730,11 @@ export class Game {
     this.env.setWeather(weather);
     this.track.setWet(look.wet);
     this.effects.setRain(look.rain, this.quality === "high");
+    const dirt = this.track.def.surface === "dirt";
     for (const car of this.cars) {
       car.setHeadlights(look.headlights);
       car.setRain(look.rain);
+      car.setDirt(dirt);
     }
     this.audio.setRain(look.rain);
     this.ui.setWeather(weather);
@@ -953,6 +955,9 @@ export class Game {
       next.body.resetTorques(true);
     }
     next.postStep(0, EMPTY_INPUT);
+    next.setHeadlights(WEATHER_LOOKS[this.weather].headlights);
+    next.setRain(this.weather === "rain");
+    next.setDirt(this.track.def.surface === "dirt");
     this.contactBursts.clear();
     this.pendingEvents.length = 0;
     this.lastReport = null;

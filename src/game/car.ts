@@ -163,6 +163,7 @@ export class Car {
   private skidActivity = [0, 0, 0, 0];
   private sprayTimers = [0, 0, 0, 0];
   private rainActive = false;
+  private dirtActive = false;
   private engineSmokeTimer = 0;
   private rng = mulberry32(8123);
   private flippedTime = 0;
@@ -278,6 +279,14 @@ export class Car {
   /** Con pioggia le ruote a contatto sollevano spruzzi proporzionati a velocità e derapata. */
   setRain(active: boolean): void {
     this.rainActive = active;
+    if (!active) {
+      for (let i = 0; i < 4; i++) this.sprayTimers[i] = 0;
+    }
+  }
+
+  /** Sullo sterrato le ruote sollevano polvere anche con il tempo asciutto. */
+  setDirt(active: boolean): void {
+    this.dirtActive = active;
     if (!active) {
       for (let i = 0; i < 4; i++) this.sprayTimers[i] = 0;
     }
@@ -501,18 +510,19 @@ export class Car {
         this.skidTimers[i] = 0;
       }
 
-      if (this.rainActive) {
+      if (this.rainActive || this.dirtActive) {
         const speed = Math.abs(forwardSpeed);
         const interval = inContact && contact ? wheelSprayInterval(speed, intensity) : null;
         if (interval !== null && contact) {
           this.sprayTimers[i] += dt;
           if (this.sprayTimers[i] >= interval) {
             this.sprayTimers[i] = 0;
-            this.effects.emitSpray(
-              contact,
-              this.tmpV2.set(lin.x, lin.y, lin.z),
-              wheelSprayStrength(speed, intensity),
-            );
+            const strength = wheelSprayStrength(speed, intensity);
+            if (this.dirtActive) {
+              this.effects.emitDust(contact, this.tmpV2.set(lin.x, lin.y, lin.z), strength);
+            } else {
+              this.effects.emitSpray(contact, this.tmpV2.set(lin.x, lin.y, lin.z), strength);
+            }
           }
         } else {
           this.sprayTimers[i] = 0;
