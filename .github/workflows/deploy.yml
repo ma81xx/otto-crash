@@ -45,7 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          AUTH="AUTHORIZATION: bearer ${GH_TOKEN}"
+          AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
           REMOTE="https://github.com/${GITHUB_REPOSITORY}.git"
           mkdir -p dist/preview
           if git -c http.extraheader="$AUTH" ls-remote --exit-code --heads "$REMOTE" "$PREVIEW_STORE_BRANCH" >/dev/null 2>&1; then
