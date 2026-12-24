@@ -14,6 +14,16 @@ export function shouldDisableAntialias(cores: number, memoryGb: number, touch = 
   return touch || cores <= 6 || memoryGb <= 4;
 }
 
+/**
+ * Frazione del passo fisso da interpolare sul render (0..1). L'accumulatore
+ * contiene il tempo trascorso dopo l'ultimo passo: senza interpolazione le auto
+ * avanzano a scatti di 1/120 s e il difetto cresce con la velocità.
+ */
+export function renderInterpolationAlpha(accumulator: number, step: number): number {
+  if (!(step > 0) || !Number.isFinite(accumulator)) return 0;
+  return Math.min(1, Math.max(0, accumulator / step));
+}
+
 export interface AdaptiveResolutionState {
   scale: number;
   slowTime: number;
