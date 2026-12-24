@@ -405,11 +405,13 @@ export class GameUI {
     this.pauseBest.textContent = formatTime(stats.best);
     this.pauseCrashes.textContent = String(stats.crashes);
     this.pauseScore.textContent = padScore(stats.score);
+    this.app.classList.add("is-paused");
     this.pause.classList.remove("is-hidden");
     window.setTimeout(() => this.resumeBtn.focus(), 60);
   }
 
   hidePause(): void {
+    this.app.classList.remove("is-paused");
     this.pause.classList.add("is-hidden");
     this.canvas.focus({ preventScroll: true });
   }
@@ -438,7 +440,7 @@ export class GameUI {
       if (active) {
         // Mantiene il pulsante attivo visibile nella striscia orizzontale, senza muovere la pagina.
         const track = btn.parentElement;
-        if (track) {
+        if (track && track.scrollWidth > track.clientWidth + 1) {
           const left = btn.offsetLeft;
           const right = left + btn.offsetWidth;
           if (left < track.scrollLeft) track.scrollLeft = Math.max(0, left - 8);

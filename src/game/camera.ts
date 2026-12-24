@@ -409,13 +409,14 @@ export class CameraDirector {
       this.resetLook();
       outPos = this.v1;
       outLook = this.v2;
-      const angle = Math.sin(this.time * 0.11) * 0.2;
-      const base = this.v3
-        .copy(ctx.carRight)
-        .multiplyScalar(4.55 + Math.cos(angle) * 0.7)
-        .addScaledVector(ctx.carForward, 5.55 - Math.sin(angle) * 2.0);
-      outPos.copy(ctx.carPos).add(base);
-      outPos.y = ctx.carPos.y + 1.72 - Math.sin(angle) * 0.2;
+      // Orbita completa attorno all'auto selezionata (~23 s per giro), con leggero respiro.
+      const orbit = this.time * 0.27 + 0.72;
+      const radius = 6.9 + Math.sin(orbit * 2) * 0.25;
+      outPos
+        .copy(ctx.carPos)
+        .addScaledVector(ctx.carRight, Math.sin(orbit) * radius)
+        .addScaledVector(ctx.carForward, Math.cos(orbit) * radius);
+      outPos.y = ctx.carPos.y + 1.72 + Math.sin(orbit * 2 + 0.6) * 0.14;
       const floor = this.track.groundHeightNear(outPos, ctx.carPos.y - 0.5);
       outPos.y = Math.max(outPos.y, floor + 0.7);
 

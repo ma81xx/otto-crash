@@ -283,6 +283,10 @@ kbd {
   transition: opacity 0.4s ease;
 }
 
+.app.is-paused .hud {
+  opacity: 0;
+}
+
 .hud-panel {
   position: relative;
   border: 1px solid var(--line);
@@ -1007,6 +1011,7 @@ kbd {
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.08em;
+  white-space: nowrap;
   color: var(--paper-dim);
   transition:
     background-color 0.2s ease,
@@ -1237,10 +1242,8 @@ kbd {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: clamp(22px, 4.4vh, 46px) clamp(22px, 5vw, 82px) clamp(18px, 3.2vh, 32px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  padding: clamp(18px, 3.6vh, 36px) clamp(22px, 5vw, 82px) clamp(14px, 2.6vh, 26px);
+  overflow: hidden;
   background:
     linear-gradient(90deg, rgba(6, 8, 13, 0.95) 0%, rgba(6, 8, 13, 0.86) 23%, rgba(6, 8, 13, 0.5) 41%, rgba(6, 8, 13, 0.1) 56%, rgba(6, 8, 13, 0) 70%, rgba(6, 8, 13, 0.1) 100%),
     linear-gradient(0deg, rgba(6, 8, 13, 0.68) 0%, transparent 24%, transparent 86%, rgba(6, 8, 13, 0.38) 100%);
@@ -1270,11 +1273,12 @@ kbd {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: clamp(12px, 2vh, 22px);
-  width: min(630px, 58vw);
+  gap: clamp(8px, 1.5vh, 15px);
+  width: min(640px, 55vw);
+  max-height: 100%;
   margin-top: auto;
   margin-bottom: auto;
-  padding-top: 8px;
+  padding-top: 0;
 }
 
 .brand-lockup {
@@ -1337,35 +1341,13 @@ kbd {
   line-height: 1;
 }
 
-.menu-title {
-  margin: 0;
-  font-family: var(--display);
-  font-size: clamp(62px, 8.7vw, 132px);
-  font-weight: 900;
-  letter-spacing: -0.015em;
-  line-height: 0.8;
-  text-transform: uppercase;
-  color: var(--paper);
-  text-shadow: 0 16px 50px rgba(0, 0, 0, 0.35);
-}
-
-.menu-title em {
-  display: inline-block;
-  padding-right: 0.08em;
-  font-style: italic;
-  font-weight: 900;
-  letter-spacing: 0.005em;
-  color: var(--accent);
-  text-shadow: 0 0 60px rgba(255, 91, 31, 0.25);
-}
-
 .menu-lede {
-  max-width: 505px;
+  max-width: 560px;
   margin: 0;
   font-family: var(--body);
-  font-size: clamp(13px, 1.1vw, 15.5px);
+  font-size: clamp(12px, 0.95vw, 14px);
   font-weight: 400;
-  line-height: 1.62;
+  line-height: 1.5;
   color: rgba(246, 240, 228, 0.76);
   text-wrap: pretty;
 }
@@ -1373,8 +1355,8 @@ kbd {
 .feature-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 22px;
-  margin: 1px 0 0;
+  gap: 6px 18px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -1382,11 +1364,11 @@ kbd {
 .feature-row li {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-family: var(--display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: 0.055em;
+  letter-spacing: 0.05em;
   color: rgba(246, 240, 228, 0.88);
   white-space: nowrap;
 }
@@ -1399,20 +1381,176 @@ kbd {
   box-shadow: 0 0 10px rgba(255, 91, 31, 0.75);
 }
 
-.menu-actions {
+/* Selettori del menu iniziale: tutti inline, in righe compatte senza descrizioni. */
+
+.menu-selectors {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+}
+
+.menu-selectors-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 20px;
-  margin-top: 4px;
+  gap: 6px 8px;
+}
+
+.menu-selectors .segmented {
+  flex: 0 0 auto;
+  max-width: 100%;
+  padding: 2px;
+  gap: 1px;
+}
+
+.menu-selectors .segmented-car,
+.menu-selectors .options-selector {
+  width: 100%;
+}
+
+.menu-selectors .seg-label {
+  padding: 0 7px 0 8px;
+  font-size: 7.5px;
+  letter-spacing: 0.14em;
+}
+
+.segmented-track {
+  border-color: rgba(255, 193, 90, 0.26);
+}
+
+.segmented-track .seg-label {
+  color: var(--accent-gold);
+}
+
+.segmented-track .seg-btn.is-active {
+  background: var(--accent-gold);
+  color: #1d1304;
+}
+
+.segmented-car {
+  border-color: rgba(255, 91, 31, 0.28);
+}
+
+.segmented-car .seg-label {
+  color: var(--accent);
+}
+
+.menu-selectors .seg-btn {
+  height: 29px;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+}
+
+.menu-selectors .seg-btn.track-btn {
+  height: 29px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 14px;
+  letter-spacing: 0.07em;
+}
+
+.menu-selectors .seg-btn.car-btn {
+  height: 29px;
+  padding: 0 7px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  letter-spacing: 0.045em;
+}
+
+.menu-selectors .seg-btn.track-btn:hover,
+.menu-selectors .seg-btn.car-btn:hover {
+  border-color: transparent;
+  background: rgba(246, 240, 228, 0.08);
+  color: var(--paper);
+}
+
+.menu-selectors .seg-btn.track-btn.is-active {
+  border-color: transparent;
+  background: linear-gradient(100deg, #d9a441 0%, #f4cf76 100%);
+  color: #1c1405;
+  box-shadow: 0 5px 14px rgba(217, 164, 65, 0.22);
+}
+
+.menu-selectors .seg-btn.track-btn.is-active:hover {
+  color: #1c1405;
+  background: linear-gradient(100deg, #e4b252 0%, #f8d98e 100%);
+}
+
+.menu-selectors .seg-btn.car-btn.is-active {
+  border-color: transparent;
+  background: linear-gradient(100deg, var(--accent) 0%, #ff8838 100%);
+  color: #190b05;
+  box-shadow: 0 5px 14px rgba(255, 91, 31, 0.26);
+}
+
+.menu-selectors .seg-btn.car-btn.is-active:hover {
+  color: #190b05;
+  background: linear-gradient(100deg, #ff6a2e 0%, #ff9850 100%);
+}
+
+.options-selector .options-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.options-sublabel {
+  padding: 0 4px 0 2px;
+  font-family: var(--body);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  color: var(--paper-faint);
+}
+
+.options-separator {
+  flex: none;
+  width: 1px;
+  height: 17px;
+  margin: 0 3px;
+  background: var(--line);
+}
+
+.options-selector .option-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+}
+
+.options-selector .audio-icon,
+.options-selector .slowmo-icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.options-selector .option-toggle:not(.is-active) .audio-icon,
+.options-selector .option-toggle:not(.is-active) .slowmo-icon {
+  opacity: 0.45;
+}
+
+.menu-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 0;
 }
 
 .menu-actions .btn-primary {
-  min-height: 60px;
+  min-height: 54px;
+  padding: 0 28px 0 22px;
 }
 
 .menu-actions .btn-label {
-  font-size: 27px;
+  font-size: 25px;
 }
 
 .menu-options,
@@ -1557,6 +1695,74 @@ kbd {
   font-size: 23px;
 }
 
+/* Pausa allineata al menu iniziale: colonna controlli a sinistra, scena a destra. */
+
+.pause-overlay.pause-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(18px, 3.6vh, 36px) clamp(22px, 5vw, 82px) clamp(14px, 2.6vh, 26px);
+  overflow: hidden;
+  touch-action: none;
+  background:
+    linear-gradient(90deg, rgba(6, 8, 13, 0.95) 0%, rgba(6, 8, 13, 0.86) 23%, rgba(6, 8, 13, 0.5) 41%, rgba(6, 8, 13, 0.1) 56%, rgba(6, 8, 13, 0) 70%, rgba(6, 8, 13, 0.1) 100%),
+    linear-gradient(0deg, rgba(6, 8, 13, 0.58) 0%, transparent 24%, transparent 86%, rgba(6, 8, 13, 0.32) 100%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.pause-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pause-heading h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(44px, 5vw, 64px);
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 0.88;
+}
+
+.pause-menu .pause-stats {
+  width: 100%;
+  gap: 10px;
+  margin-bottom: 0;
+  padding: 8px 0;
+}
+
+.pause-menu .pause-stats > div {
+  gap: 4px;
+}
+
+.pause-menu .pause-stats b {
+  font-size: clamp(22px, 2.2vw, 28px);
+}
+
+.pause-menu .pause-actions {
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+.pause-menu .pause-actions .btn-primary {
+  min-height: 54px;
+  padding: 0 28px 0 22px;
+}
+
+.pause-menu .pause-actions .btn-label {
+  font-size: 25px;
+}
+
+.pause-menu .btn-ghost {
+  min-height: 54px;
+  padding: 0 22px;
+  font-size: 17px;
+}
+
 /* Loading */
 
 .loading-screen {
@@ -1651,15 +1857,7 @@ kbd {
 
 @media (max-height: 820px) and (min-width: 900px) {
   .menu-content {
-    gap: 9px;
-  }
-
-  .menu-title {
-    font-size: clamp(54px, 7vw, 98px);
-  }
-
-  .menu-actions {
-    margin-top: 0;
+    gap: 8px;
   }
 
   .car-picker {
@@ -1678,20 +1876,16 @@ kbd {
 }
 
 @media (max-height: 740px) and (min-width: 900px) {
-  .menu-title {
-    font-size: clamp(56px, 7.4vw, 104px);
-  }
-
   .menu-content {
-    gap: 11px;
+    gap: 7px;
   }
 
   .menu-actions .btn-primary {
-    min-height: 52px;
+    min-height: 48px;
   }
 
   .feature-row li {
-    font-size: 15px;
+    font-size: 14px;
   }
 
   .tach {
@@ -1704,13 +1898,29 @@ kbd {
   }
 }
 
+@media (max-height: 640px) and (min-width: 900px) {
+  .menu-lede {
+    display: none;
+  }
+}
+
 @media (max-width: 1080px) {
   .menu-content {
-    width: min(620px, 66vw);
+    width: min(600px, 60vw);
   }
 
   .footer-note {
     display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .menu-selectors .seg-btn.car-btn {
+    padding: 0 5px;
+  }
+
+  .options-selector .option-toggle {
+    padding: 0 7px;
   }
 }
 
@@ -1722,11 +1932,7 @@ kbd {
 
   .menu-content {
     width: 100%;
-    margin-top: 6vh;
-  }
-
-  .menu-title {
-    font-size: clamp(56px, 15vw, 100px);
+    margin-top: 4vh;
   }
 
   .timing-card {
@@ -2237,20 +2443,20 @@ kbd {
   opacity: 0;
 }
 
-.app.is-touch .menu-overlay {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+.app.is-touch .menu-overlay,
+.app.is-touch .pause-menu {
+  overflow: hidden;
 }
 
 /* Menu e pausa compatti in orizzontale */
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .app.is-touch .menu-overlay {
+  .app.is-touch .menu-overlay,
+  .app.is-touch .pause-menu {
     padding: calc(10px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
       calc(8px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
     background:
-      linear-gradient(90deg, rgba(6, 8, 13, 0.96) 0%, rgba(6, 8, 13, 0.88) 34%, rgba(6, 8, 13, 0.45) 62%, rgba(6, 8, 13, 0.12) 100%),
+      linear-gradient(90deg, rgba(6, 8, 13, 0.96) 0%, rgba(6, 8, 13, 0.9) 31%, rgba(6, 8, 13, 0.52) 48%, rgba(6, 8, 13, 0.14) 63%, rgba(6, 8, 13, 0) 78%),
       linear-gradient(0deg, rgba(6, 8, 13, 0.65) 0%, transparent 30%);
   }
 
@@ -2268,11 +2474,11 @@ kbd {
   }
 
   .app.is-touch .menu-content {
-    width: min(540px, calc(100vw - 40px));
+    width: min(71vw, 410px);
     margin: auto 0;
     padding-top: 0;
-    gap: clamp(5px, 1.6vh, 10px);
-    gap: clamp(5px, 1.6dvh, 10px);
+    gap: clamp(4px, 1.4vh, 8px);
+    gap: clamp(4px, 1.4dvh, 8px);
   }
 
   .app.is-touch .brand-lockup {
@@ -2297,44 +2503,95 @@ kbd {
     font-size: 22px;
   }
 
-  .app.is-touch .menu-title {
-    font-size: clamp(38px, 13vh, 62px);
-    font-size: clamp(38px, 13dvh, 62px);
-    line-height: 0.8;
-  }
-
   .app.is-touch .menu-lede {
     max-width: 430px;
-    font-size: 11.5px;
-    line-height: 1.5;
+    font-size: 11px;
+    line-height: 1.45;
   }
 
   .app.is-touch .feature-row {
     display: none;
   }
 
+  .app.is-touch .menu-selectors {
+    gap: 4px;
+  }
+
+  .app.is-touch .menu-selectors-row {
+    gap: 4px 6px;
+  }
+
+  .app.is-touch .menu-selectors .segmented {
+    padding: 1px;
+    gap: 0;
+  }
+
+  .app.is-touch .menu-selectors .seg-label {
+    padding: 0 5px 0 6px;
+    font-size: 7px;
+    letter-spacing: 0.11em;
+  }
+
+  .app.is-touch .menu-selectors .seg-btn {
+    height: 25px;
+    padding: 0 6px;
+    font-size: 11.5px;
+    letter-spacing: 0.045em;
+  }
+
+  .app.is-touch .menu-selectors .seg-btn.track-btn {
+    height: 25px;
+    padding: 0 6px;
+    font-size: 11.5px;
+  }
+
+  .app.is-touch .menu-selectors .seg-btn.car-btn {
+    height: 24px;
+    padding: 0 3px;
+    font-size: 10.5px;
+    letter-spacing: 0.025em;
+  }
+
+  .app.is-touch .options-sublabel {
+    padding: 0 3px 0 1px;
+    font-size: 7px;
+    letter-spacing: 0.09em;
+  }
+
+  .app.is-touch .options-separator {
+    height: 15px;
+    margin: 0 2px;
+  }
+
+  .app.is-touch .options-selector .option-toggle {
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .app.is-touch .options-selector .audio-icon,
+  .app.is-touch .options-selector .slowmo-icon {
+    width: 11px;
+    height: 11px;
+  }
+
   .app.is-touch .menu-actions {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: clamp(6px, 1.6vh, 10px);
-    gap: clamp(6px, 1.6dvh, 10px);
-    margin-top: 2px;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    margin-top: 0;
   }
 
   .app.is-touch .menu-actions .btn-primary {
-    min-height: clamp(44px, 13vh, 52px);
-    min-height: clamp(44px, 13dvh, 52px);
-    padding: 0 30px 0 22px;
-    gap: 12px;
+    min-height: clamp(38px, 11.5vh, 46px);
+    min-height: clamp(38px, 11.5dvh, 46px);
+    padding: 0 24px 0 18px;
+    gap: 10px;
   }
 
   .app.is-touch .menu-actions .btn-label {
-    font-size: clamp(21px, 6.4vh, 26px);
-    font-size: clamp(21px, 6.4dvh, 26px);
-  }
-
-  .app.is-touch .menu-options {
-    gap: 8px;
+    font-size: clamp(19px, 5.6vh, 24px);
+    font-size: clamp(19px, 5.6dvh, 24px);
   }
 
   .app.is-touch .car-picker {
@@ -2410,6 +2667,71 @@ kbd {
   .app.is-touch .pause-overlay {
     padding: calc(8px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px))
       calc(8px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
+  }
+
+  /* La pausa usa la stessa colonna compatta del menu iniziale. */
+  .app.is-touch .pause-overlay.pause-menu {
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
+  }
+
+  .app.is-touch .pause-heading {
+    gap: 1px;
+  }
+
+  .app.is-touch .pause-heading .eyebrow {
+    font-size: 7.5px;
+  }
+
+  .app.is-touch .pause-heading h2 {
+    font-size: clamp(28px, 10vh, 38px);
+    font-size: clamp(28px, 10dvh, 38px);
+    line-height: 0.86;
+  }
+
+  .app.is-touch .pause-menu .pause-stats {
+    gap: 8px;
+    margin-bottom: 0;
+    padding: 4px 0;
+  }
+
+  .app.is-touch .pause-menu .pause-stats > div {
+    gap: 2px;
+  }
+
+  .app.is-touch .pause-menu .pause-stats b {
+    font-size: clamp(17px, 4.6vh, 22px);
+    font-size: clamp(17px, 4.6dvh, 22px);
+  }
+
+  .app.is-touch .pause-menu .pause-stats .label {
+    font-size: 6.5px;
+    letter-spacing: 0.12em;
+  }
+
+  .app.is-touch .pause-menu .pause-actions {
+    gap: 6px;
+    margin-bottom: 0;
+  }
+
+  .app.is-touch .pause-menu .pause-actions .btn-primary {
+    min-height: clamp(36px, 10.5vh, 44px);
+    min-height: clamp(36px, 10.5dvh, 44px);
+    padding: 0 18px 0 14px;
+    gap: 8px;
+  }
+
+  .app.is-touch .pause-menu .pause-actions .btn-label {
+    font-size: clamp(18px, 5.2vh, 22px);
+    font-size: clamp(18px, 5.2dvh, 22px);
+  }
+
+  .app.is-touch .pause-menu .btn-ghost {
+    min-height: clamp(36px, 10.5vh, 44px);
+    min-height: clamp(36px, 10.5dvh, 44px);
+    padding: 0 12px;
+    font-size: clamp(12px, 3.4vh, 15px);
+    font-size: clamp(12px, 3.4dvh, 15px);
   }
 
   .app.is-touch .pause-card {
@@ -2492,11 +2814,6 @@ kbd {
 @media (orientation: landscape) and (max-height: 440px) {
   .app.is-touch .menu-lede {
     display: none;
-  }
-
-  .app.is-touch .menu-title {
-    font-size: clamp(32px, 11vh, 52px);
-    font-size: clamp(32px, 11dvh, 52px);
   }
 
   .app.is-touch .car-picker-note {

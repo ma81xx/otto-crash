@@ -49,7 +49,7 @@ OTTO è anche una **PWA installabile**: quando il browser lo consente compare **
 | Schermo intero | `F` o pulsante `SCHERMO INTERO` | `SCHERMO INTERO` in menu o pausa |
 | Rallentatore incidenti on/off | pulsante `RALLENTATORE` in menu o pausa | pulsante `RALLENTATORE` in menu o pausa |
 | Scegliere il meteo | pulsanti `METEO`: `SOLE`, `NOTTE`, `PIOGGIA` in menu o pausa | stessi pulsanti in menu o pausa |
-| Scegliere l'auto | pulsanti `AUTO` in menu o pausa | stessi pulsanti in menu o pausa (striscia scorrevole) |
+| Scegliere l'auto | pulsanti `AUTO` in menu o pausa | stessi pulsanti in menu o pausa |
 | Guardare l'auto | — | trascina in un'area libera da controlli (torna in inseguimento al rilascio) |
 | Audio on/off | `M` o pulsante nel menu | pulsante nel menu o in pausa |
 | Avviare / riprendere | `Invio` | tocca il pulsante |

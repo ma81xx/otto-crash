@@ -194,12 +194,6 @@
             </div>
           </div>
 
-          <h1 class="menu-title">
-            VELOCITÀ.<br />
-            IMPATTO.<br />
-            <em>SPETTACOLO.</em>
-          </h1>
-
           <p class="menu-lede">
             Otto carrozzerie, tre tracciati e nessuna curva al sicuro, dal tramonto alla notte sotto la pioggia.
             Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
@@ -211,35 +205,49 @@
             <li><i></i>Detriti e vetri fisici</li>
           </ul>
 
-          <div class="track-picker" role="group" aria-label="Scegli il tracciato">
-            <div class="track-picker-head">
-              <span class="seg-label">PISTA</span>
-              <span class="track-picker-hint">SCEGLI IL TRACCIATO</span>
+          <div class="menu-selectors">
+            <div class="menu-selectors-row">
+              <div class="segmented segmented-track" role="group" aria-label="Scegli il tracciato">
+                <span class="seg-label">PISTA</span>
+                <button type="button" class="seg-btn track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+                <button type="button" class="seg-btn track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+                <button type="button" class="seg-btn track-btn" data-track="rally" aria-pressed="false">RALLY</button>
+              </div>
+              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+                <span class="seg-label">METEO</span>
+                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+              </div>
             </div>
-            <div class="track-picker-track">
-              <button type="button" class="track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
-              <button type="button" class="track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
-              <button type="button" class="track-btn" data-track="rally" aria-pressed="false">RALLY</button>
-            </div>
-            <p class="track-picker-note">CIRCUITO OTTO · L'incrocio a raso originale: due rami, una sola traiettoria.</p>
-          </div>
 
-          <div class="car-picker" role="group" aria-label="Scegli il modello di auto">
-            <div class="car-picker-head">
+            <div class="segmented segmented-car" role="group" aria-label="Scegli il modello di auto">
               <span class="seg-label">AUTO</span>
-              <span class="car-picker-hint">SCEGLI LA CARROZZERIA</span>
+              <button type="button" class="seg-btn car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
             </div>
-            <div class="car-picker-track">
-              <button type="button" class="car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
-              <button type="button" class="car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
-              <button type="button" class="car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
-              <button type="button" class="car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
-              <button type="button" class="car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
-              <button type="button" class="car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
-              <button type="button" class="car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
-              <button type="button" class="car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+
+            <div class="segmented options-selector" role="group" aria-label="Opzioni">
+              <span class="seg-label">OPZIONI</span>
+              <span class="options-group" role="group" aria-label="Qualità grafica">
+                <span class="options-sublabel">GRAFICA</span>
+                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
+              </span>
+              <span class="options-separator" aria-hidden="true"></span>
+              <button id="menu-audio" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+              </button>
+              <button id="menu-slowmo" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
+              </button>
             </div>
-            <p class="car-picker-note">SUPERCAR V8 · La coupé originale: motore centrale, assetto da pista e carrozzeria scolpita.</p>
           </div>
 
           <div class="menu-actions">
@@ -248,25 +256,6 @@
               <span class="btn-meta desktop-only">Premi Invio</span>
               <span class="btn-meta touch-only">Tocca per partire</span>
             </button>
-            <div class="menu-options">
-              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
-                <span class="seg-label">METEO</span>
-                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
-                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
-                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
-              </div>
-              <div class="segmented" role="group" aria-label="Qualità grafica">
-                <span class="seg-label">GRAFICA</span>
-                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
-                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
-              </div>
-              <button id="menu-audio" type="button" class="chip-btn is-active" aria-pressed="true">
-                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
-              </button>
-              <button id="menu-slowmo" type="button" class="chip-btn is-active" aria-pressed="true">
-                <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
-              </button>
-            </div>
           </div>
         </div>
 
@@ -290,44 +279,78 @@
       </div>
 
       <!-- ───────────── Pausa ───────────── -->
-      <div id="pause" class="overlay pause-overlay is-hidden">
-        <div class="pause-card">
-          <span class="eyebrow">SESSIONE IN PAUSA</span>
-          <h2>PAUSA</h2>
+      <div id="pause" class="overlay pause-overlay pause-menu is-hidden">
+        <div class="menu-utility pause-utility" aria-label="Schermo">
+          <button
+            id="pause-fullscreen-btn"
+            type="button"
+            class="chip-btn menu-utility-btn"
+            aria-pressed="false"
+            aria-label="Attiva schermo intero"
+            hidden
+          >
+            <span class="fullscreen-icon" aria-hidden="true"></span>
+            <span class="chip-label">SCHERMO INTERO</span>
+          </button>
+        </div>
+
+        <div class="menu-content pause-content">
+          <div class="pause-heading">
+            <span class="eyebrow">SESSIONE IN PAUSA</span>
+            <h2>PAUSA</h2>
+          </div>
+
           <div class="pause-stats">
             <div><span class="label">MIGLIOR GIRO</span><b id="pause-best" class="mono">--:--.---</b></div>
             <div><span class="label">INCIDENTI</span><b id="pause-crashes" class="mono">0</b></div>
             <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
           </div>
-          <div class="track-picker track-picker-pause" role="group" aria-label="Cambia tracciato e riparti">
-            <div class="track-picker-head">
-              <span class="seg-label">PISTA</span>
-              <span class="track-picker-hint">CAMBIA TRACCIATO · LA GARA RIPARTE DA ZERO</span>
+
+          <div class="menu-selectors pause-selectors">
+            <div class="menu-selectors-row">
+              <div class="segmented segmented-track" role="group" aria-label="Cambia tracciato e riparti">
+                <span class="seg-label">PISTA</span>
+                <button type="button" class="seg-btn track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+                <button type="button" class="seg-btn track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+                <button type="button" class="seg-btn track-btn" data-track="rally" aria-pressed="false">RALLY</button>
+              </div>
+              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+                <span class="seg-label">METEO</span>
+                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+              </div>
             </div>
-            <div class="track-picker-track">
-              <button type="button" class="track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
-              <button type="button" class="track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
-              <button type="button" class="track-btn" data-track="rally" aria-pressed="false">RALLY</button>
-            </div>
-            <p class="track-picker-note">CIRCUITO OTTO · L'incrocio a raso originale: due rami, una sola traiettoria.</p>
-          </div>
-          <div class="car-picker car-picker-pause" role="group" aria-label="Cambia modello di auto">
-            <div class="car-picker-head">
+
+            <div class="segmented segmented-car" role="group" aria-label="Cambia modello di auto">
               <span class="seg-label">AUTO</span>
-              <span class="car-picker-hint">CAMBIA CARROZZERIA · L'AUTO VIENE RIPARATA</span>
+              <button type="button" class="seg-btn car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
             </div>
-            <div class="car-picker-track">
-              <button type="button" class="car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
-              <button type="button" class="car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
-              <button type="button" class="car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
-              <button type="button" class="car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
-              <button type="button" class="car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
-              <button type="button" class="car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
-              <button type="button" class="car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
-              <button type="button" class="car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+
+            <div class="segmented options-selector" role="group" aria-label="Opzioni">
+              <span class="seg-label">OPZIONI</span>
+              <span class="options-group" role="group" aria-label="Qualità grafica">
+                <span class="options-sublabel">GRAFICA</span>
+                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
+              </span>
+              <span class="options-separator" aria-hidden="true"></span>
+              <button id="pause-audio" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+              </button>
+              <button id="pause-slowmo" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
+              </button>
             </div>
-            <p class="car-picker-note">SUPERCAR V8 · La coupé originale: motore centrale, assetto da pista e carrozzeria scolpita.</p>
           </div>
+
           <div class="pause-actions">
             <button id="resume-btn" type="button" class="btn btn-primary">
               <span class="btn-label">RIPRENDI</span>
@@ -335,36 +358,6 @@
               <span class="btn-meta touch-only">Tocca per riprendere</span>
             </button>
             <button id="restart-btn" type="button" class="btn btn-ghost">RIPARA E RICOMINCIA</button>
-          </div>
-          <div class="pause-options">
-            <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
-              <span class="seg-label">METEO</span>
-              <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
-              <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
-              <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
-            </div>
-            <div class="segmented" role="group" aria-label="Qualità grafica">
-              <span class="seg-label">GRAFICA</span>
-              <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
-              <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
-            </div>
-            <button id="pause-audio" type="button" class="chip-btn is-active" aria-pressed="true">
-              <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
-            </button>
-            <button id="pause-slowmo" type="button" class="chip-btn is-active" aria-pressed="true">
-              <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
-            </button>
-            <button
-              id="pause-fullscreen-btn"
-              type="button"
-              class="chip-btn"
-              aria-pressed="false"
-              aria-label="Attiva schermo intero"
-              hidden
-            >
-              <span class="fullscreen-icon" aria-hidden="true"></span>
-              <span class="chip-label">SCHERMO INTERO</span>
-            </button>
           </div>
         </div>
       </div>

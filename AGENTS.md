@@ -322,6 +322,10 @@ docs/screenshots/           screenshot usati nel README (versionati)
   con il flag off `resolveBurst()` non deve mai attivare la regia.
 - La camera non deve mai scendere sotto il piano stradale: usare
   `track.groundHeightNear(pos, referenceGroundY)` per gestire eventuali dislivelli.
+- Nel menu (`ctx.mode === "menu"`) la camera compie un'orbita completa attorno
+  all'auto selezionata (~23 s per giro, con leggero respiro di raggio e altezza) e
+  la inquadra nello spazio a destra, lasciando libera la colonna dei controlli:
+  non tornare alla vecchia oscillazione corta.
 - `director.debugNextShot` serve solo ai collaudi automatici; non usarlo nel gameplay.
 - Orbita touch attorno all'auto: `CameraDirector.addLookDelta(dx, dy)` / `endLookDrag()`
   usano `dragLookOffset()` e `recenterLookOffset()` (pure, testate in
@@ -366,6 +370,18 @@ docs/screenshots/           screenshot usati nel README (versionati)
   classi `.is-hidden`, `.cinema-active`, `.is-active`, `.is-touch` sono usate da
   `ui.ts` e `game.ts`: non rinominarle senza aggiornare entrambi i lati. I testi
   alternativi desktop/touch usano `.desktop-only` e `.touch-only`.
+- Il menu iniziale **non scorre** (`overflow: hidden`): deve restare in una sola
+  schermata anche a 568×320 touch. Il vecchio titolo "VELOCITÀ. IMPATTO. SPETTACOLO."
+  è stato rimosso: restano brand, lede, feature row, selettori e pulsante Start.
+  PISTA e METEO condividono una riga, AUTO e OPZIONI sono righe `.segmented` inline
+  senza note descrittive, e il pulsante `#start-btn` sta sotto i selettori. Grafica,
+  audio e rallentatore sono accorpati in `.options-selector` (`#menu-audio` e
+  `#menu-slowmo` hanno classi `.seg-btn.option-toggle`). La pausa `#pause.pause-menu`
+  è allineata allo stesso schema: colonna `.menu-content` a sinistra, heading
+  `PAUSA` + statistiche, stessi selettori/opzioni inline e azioni sotto; l'HUD si
+  nasconde con `.app.is-paused` e lo schermo intero resta in `.pause-utility` in
+  alto a destra. Non reintrodurre lo scroll verticale né tornare alla card centrata
+  per la pausa.
 - L'HUD è volutamente minimale: `.drive-hud` è un **unico indicatore** `.tach` con
   arco contagiri (`#rpm-arc`, scala 800–8000 giri/min, rosso oltre 6800), velocità
   digitale (`#speed-value`), marcia (`#gear-value`) e piccolo valore `#rpm-value`.
@@ -398,8 +414,8 @@ docs/screenshots/           screenshot usati nel README (versionati)
   `m3` (M-SPORT), `panda` (PANDA 4X4), `porsche` (TARGA GT) e `gclass` (GELÄNDE).
   Nomi e descrizioni sono originali, in italiano, senza marchi reali. La scelta del
   giocatore è salvata in `otto.car.v1`.
-- Il selettore `AUTO` è in menu e pausa (`index.html`, `.car-picker`/`.car-btn`,
-  `GameUI.setCarModel`). In menu cambia subito l'anteprima 3D; in pausa o in gara
+- Il selettore `AUTO` è sia in menu sia in pausa come riga inline `.segmented-car`
+  (`GameUI.setCarModel`). In menu cambia subito l'anteprima 3D; in pausa o in gara
   `Game.setCarModel()` ricrea l'auto del giocatore con lo stesso telaio, preservando
   posizione e velocità, riparandola, rimuovendo i suoi detriti
   (`DebrisSystem.removeBySourcePrefix`) e aggiornando `carColliderZones` e `cars[0]`.
@@ -436,8 +452,8 @@ docs/screenshots/           screenshot usati nel README (versionati)
   di cambiare e verificare il modello anche in gara. Controllare almeno: anteprima in
   menu, cambio da pausa senza teletrasporto, urto laterale con deformazione/stacco
   su una variante, luci notturne (`headlightBeams`), nessun NaN nelle geometrie e
-  nessun errore console passando per tutti gli otto modelli. Su touch la striscia
-  `.car-picker-track` scorre in orizzontale; non reintrodurre blur sui pulsanti.
+  nessun errore console passando per tutti gli otto modelli. In menu e pausa tutte
+  le carrozzerie restano inline anche su touch; non reintrodurre blur sui pulsanti.
 
 ### Input e touch
 
