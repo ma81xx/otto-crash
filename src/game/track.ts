@@ -175,38 +175,52 @@ function buildRibbonGeometry(
   uRepeat = 1,
   vScale = 1,
   include?: (a: TrackSample, b: TrackSample) => boolean,
+  columns = 2,
+  shade?: (t: number) => number,
 ): THREE.BufferGeometry {
   const n = samples.length;
-  const positions = new Float32Array((n + 1) * 2 * 3);
-  const uvs = new Float32Array((n + 1) * 2 * 2);
+  const cols = Math.max(2, columns);
+  const positions = new Float32Array((n + 1) * cols * 3);
+  const uvs = new Float32Array((n + 1) * cols * 2);
+  const colors = shade ? new Float32Array((n + 1) * cols * 3) : null;
   const indices: number[] = [];
   const loopLength = samples[n - 1].distance + samples[n - 1].pos.distanceTo(samples[0].pos);
 
   for (let i = 0; i <= n; i++) {
     const s = samples[i % n];
     const along = i === n ? loopLength : s.distance;
-    for (let j = 0; j < 2; j++) {
-      const off = j === 0 ? offsetA : offsetB;
-      const vi = (i * 2 + j) * 3;
+    for (let j = 0; j < cols; j++) {
+      const t = j / (cols - 1);
+      const off = offsetA + (offsetB - offsetA) * t;
+      const vi = (i * cols + j) * 3;
       positions[vi] = s.pos.x + s.right.x * off;
       positions[vi + 1] = s.pos.y + s.right.y * off + yOffset;
       positions[vi + 2] = s.pos.z + s.right.z * off;
-      const ti = (i * 2 + j) * 2;
-      uvs[ti] = j * uRepeat;
+      const ti = (i * cols + j) * 2;
+      uvs[ti] = t * uRepeat;
       uvs[ti + 1] = along / vScale;
+      if (colors && shade) {
+        const g = shade(t);
+        colors[vi] = g;
+        colors[vi + 1] = g;
+        colors[vi + 2] = g;
+      }
     }
     if (i < n && (!include || include(samples[i], samples[(i + 1) % n]))) {
-      const a = i * 2;
-      const b = a + 1;
-      const c = a + 2;
-      const d = a + 3;
-      indices.push(a, c, b, b, c, d);
+      for (let j = 0; j < cols - 1; j++) {
+        const a = i * cols + j;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
     }
   }
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  if (colors) geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -275,7 +289,8 @@ function buildKerbGeometry(
         s.pos.y + yOff,
         s.pos.z + s.right.z * b,
       );
-      colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      // Lato esterno del cordolo più scuro: sporco e ombra accanto al muretto.
+      colors.push(c.r, c.g, c.b, c.r * 0.86, c.g * 0.86, c.b * 0.86);
       if (k < count - 1) {
         const q = base + k * 2;
         indices.push(q, q + 2, q + 1, q + 1, q + 2, q + 3);
@@ -342,6 +357,9 @@ function buildBarrierGeometry(samples: TrackSample[], def: TrackDef): THREE.Buff
   const dark = new THREE.Color(dirt ? 0x453321 : 0x2f3442);
   const stripeA = new THREE.Color(dirt ? 0xc23a24 : 0xff5b1f);
   const stripeB = new THREE.Color(dirt ? 0xeadfc6 : 0xf2eadb);
+  // Base del muretto più scura (occlusione finta a contatto con l'asfalto).
+  const concreteBase = concrete.clone().multiplyScalar(0.74);
+  const darkBase = dark.clone().multiplyScalar(0.72);
   const totalH = def.wallLower + def.wallUpper;
   const inner = def.wallOffset;
   const outer = def.wallOffset + def.wallThickness;
@@ -386,11 +404,11 @@ function buildBarrierGeometry(samples: TrackSample[], def: TrackDef): THREE.Buff
       const ot0 = [ob0[0], s0.pos.y + totalH, ob0[2]];
       const ot1 = [ob1[0], s1.pos.y + totalH, ob1[2]];
 
-      // Faccia interna (verso la pista): colore concreto in basso, striscia in alto
-      pushQuad(ib0, ib1, il0, il1, concrete, concrete, concrete, concrete);
+      // Faccia interna (verso la pista): base occlusa, poi concreto e striscia in alto
+      pushQuad(ib0, ib1, il0, il1, concreteBase, concreteBase, concrete, concrete);
       pushQuad(il0, il1, it0, it1, concrete, concrete, stripe, stripe);
       // Faccia esterna
-      pushQuad(ob1, ob0, ol1, ol0, dark, dark, dark, dark);
+      pushQuad(ob1, ob0, ol1, ol0, darkBase, darkBase, dark, dark);
       pushQuad(ol1, ol0, ot1, ot0, dark, dark, stripe, stripe);
       // Cima
       pushQuad(it1, ot1, it0, ot0, stripe, stripe, stripe, stripe);
@@ -515,8 +533,11 @@ export class Track {
       roughness: this.dirt ? 1 : 0.92,
       metalness: this.dirt ? 0 : 0.02,
       envMapIntensity: this.dirt ? 0.35 : 1,
+      vertexColors: true,
     });
     this.roadMat = mat;
+    // Il bordo carreggiata è più scuro (sporco e ombra dei cordoli): AO bakeata,
+    // nessuna texture o draw call in più.
     const geo = buildRibbonGeometry(
       this.samples,
       -this.def.halfWidth,
@@ -524,6 +545,9 @@ export class Track {
       0,
       this.dirt ? 2.1 : 2.4,
       this.dirt ? 7.6 : 6.8,
+      undefined,
+      7,
+      (t) => 0.82 + 0.18 * Math.min(1, Math.min(t, 1 - t) / 0.22),
     );
     const road = new THREE.Mesh(geo, mat);
     road.name = this.dirt ? "dirt-road" : "asphalt";
@@ -541,6 +565,11 @@ export class Track {
         uv.setXY(j, uv.getX(j) * 2.4, uv.getY(j) * (length / 6.8));
       }
       uv.needsUpdate = true;
+      // Stessa AO dei nastri: colore bianco al centro dell'incrocio.
+      patchGeo.setAttribute(
+        "color",
+        new THREE.Float32BufferAttribute(new Array(patchGeo.getAttribute("position").count * 3).fill(1), 3),
+      );
       patchGeo.rotateX(-Math.PI / 2);
       const patch = new THREE.Mesh(patchGeo, mat);
       const frame = this.frameAtU(u);
@@ -555,6 +584,7 @@ export class Track {
       map: gravelTex,
       color: this.dirt ? 0xc9b08d : 0xcbbda6,
       roughness: 1,
+      vertexColors: true,
     });
     this.gravelMat = gravelMat;
     for (const side of [-1, 1] as const) {
@@ -568,6 +598,12 @@ export class Track {
         1.2,
         2.4,
         (a, b) => !nearCrossing(a.pos, this.def, 1.5) && !nearCrossing(b.pos, this.def, 1.5),
+        5,
+        (t) => {
+          // Ghiaia più scura accanto al muretto.
+          const outerWeight = side === 1 ? t : 1 - t;
+          return 1 - 0.18 * outerWeight;
+        },
       );
       const mesh = new THREE.Mesh(ribbon, gravelMat);
       mesh.receiveShadow = true;
@@ -590,6 +626,9 @@ export class Track {
     const lateral = [startLat, startLat + 0.9, startLat + 4.5, startLat + 12.0];
     const positions: number[] = [];
     const uvs: number[] = [];
+    const colors: number[] = [];
+    // Base del terrapieno più scura dove tocca il muretto, poi si schiarisce.
+    const shade = [0.7, 0.82, 0.94, 1];
     const indices: number[] = [];
     for (const side of [-1, 1] as const) {
       const base = positions.length / 3;
@@ -605,6 +644,7 @@ export class Track {
           else y = -0.07;
           positions.push(s.pos.x + s.right.x * off, y, s.pos.z + s.right.z * off);
           uvs.push((r / (lateral.length - 1)) * 4, along / 5.5);
+          colors.push(shade[r], shade[r], shade[r]);
         }
         if (i < n) {
           for (let r = 0; r < lateral.length - 1; r++) {
@@ -620,6 +660,7 @@ export class Track {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices);
     geo.computeVertexNormals();
     const tex = createGrassTexture();
@@ -629,6 +670,7 @@ export class Track {
       roughness: 1,
       metalness: 0,
       side: THREE.DoubleSide,
+      vertexColors: true,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = "embankment";

@@ -177,6 +177,21 @@ export class Car {
   private tmpRoadUp = new THREE.Vector3();
   private tmpRoadMat = new THREE.Matrix4();
 
+  // Istantanee della posa fisica prima/dopo l'ultimo passo, interpolate sul render
+  // per evitare scatti tra frame quando i passi a 120 Hz non cadono a ogni frame.
+  private readonly prevRenderPos = new THREE.Vector3();
+  private readonly currRenderPos = new THREE.Vector3();
+  private readonly prevRenderQuat = new THREE.Quaternion();
+  private readonly currRenderQuat = new THREE.Quaternion();
+  private readonly prevGroundPos = new THREE.Vector3();
+  private readonly currGroundPos = new THREE.Vector3();
+  private readonly prevGroundQuat = new THREE.Quaternion();
+  private readonly currGroundQuat = new THREE.Quaternion();
+  private readonly renderPos = new THREE.Vector3();
+  private readonly renderQuat = new THREE.Quaternion();
+  private readonly renderGroundPos = new THREE.Vector3();
+  private readonly renderGroundQuat = new THREE.Quaternion();
+
   constructor(
     private readonly scene: THREE.Scene,
     private readonly world: RAPIER.World,
@@ -263,6 +278,7 @@ export class Car {
     this.syncVisualFromBody();
     this.updateWheelVisuals(0, EMPTY_INPUT);
     this.updateTelemetry(0, EMPTY_INPUT);
+    this.snapRenderHistory();
   }
 
   // ───────────────────────────── Meteo ─────────────────────────────
@@ -295,6 +311,7 @@ export class Car {
   // ───────────────────────────── Fisica ─────────────────────────────
 
   preStep(dt: number, input: CarInput): void {
+    this.capturePrevRenderState();
     const forward = this.forwardVector();
     const lin = this.body.linvel();
     const forwardSpeed = lin.x * forward.x + lin.y * forward.y + lin.z * forward.z;
@@ -384,6 +401,9 @@ export class Car {
   /** Da chiamare dopo world.step(): sincronizza la grafica e aggiorna la telemetria. */
   postStep(dt: number, input: CarInput): void {
     this.syncVisualFromBody();
+    this.captureCurrRenderState();
+    // I sincronismi a dt zero (reset, cambio auto) non devono interpolare da una posa vecchia.
+    if (dt <= 0) this.snapRenderHistory();
     this.updateWheelVisuals(dt, input);
     this.updateTelemetry(dt, input);
     this.updateContinuousEffects(dt, input);
@@ -397,11 +417,77 @@ export class Car {
     this.syncHeadlightProjection();
   }
 
+  private capturePrevRenderState(): void {
+    this.prevRenderPos.copy(this.currRenderPos);
+    this.prevRenderQuat.copy(this.currRenderQuat);
+    this.prevGroundPos.copy(this.currGroundPos);
+    this.prevGroundQuat.copy(this.currGroundQuat);
+  }
+
+  private captureCurrRenderState(): void {
+    this.currRenderPos.copy(this.group.position);
+    this.currRenderQuat.copy(this.group.quaternion);
+    const beam = this.visual.headlightBeams;
+    this.currGroundPos.copy(beam.position);
+    this.currGroundQuat.copy(beam.quaternion);
+  }
+
+  private snapRenderHistory(): void {
+    this.captureCurrRenderState();
+    this.capturePrevRenderState();
+    this.applyRenderPose(0);
+  }
+
+  /** Riallinea subito grafica e storico di interpolazione dopo un teletrasporto. */
+  syncRenderHistory(): void {
+    this.syncVisualFromBody();
+    this.snapRenderHistory();
+  }
+
+  /** Riporta il gruppo alla posa fisica prima dei passi: i contatti leggono il gruppo. */
+  restorePhysicsPose(): void {
+    const t = this.body.translation();
+    const r = this.body.rotation();
+    this.group.position.set(t.x, t.y, t.z);
+    this.group.quaternion.set(r.x, r.y, r.z, r.w);
+  }
+
+  /** Posa grafica interpolata tra l'ultimo e il penultimo passo fisico. */
+  applyRenderPose(alpha: number): void {
+    const a = clamp01(alpha);
+    this.renderPos.lerpVectors(this.prevRenderPos, this.currRenderPos, a);
+    this.renderQuat.slerpQuaternions(this.prevRenderQuat, this.currRenderQuat, a);
+    this.group.position.copy(this.renderPos);
+    this.group.quaternion.copy(this.renderQuat);
+    this.renderGroundPos.lerpVectors(this.prevGroundPos, this.currGroundPos, a);
+    this.renderGroundQuat.slerpQuaternions(this.prevGroundQuat, this.currGroundQuat, a);
+    const beam = this.visual.headlightBeams;
+    beam.position.copy(this.renderGroundPos);
+    beam.quaternion.copy(this.renderGroundQuat);
+  }
+
+  getRenderPosition(out: THREE.Vector3): THREE.Vector3 {
+    return out.copy(this.renderPos);
+  }
+
+  getRenderForwardVector(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(0, 0, 1).applyQuaternion(this.renderQuat).normalize();
+  }
+
+  getRenderRightVector(out: THREE.Vector3): THREE.Vector3 {
+    return out.set(1, 0, 0).applyQuaternion(this.renderQuat).normalize();
+  }
+
+  getRenderGroundPose(outPosition: THREE.Vector3, outQuaternion: THREE.Quaternion): void {
+    outPosition.copy(this.renderGroundPos);
+    outQuaternion.copy(this.renderGroundQuat);
+  }
+
   /**
-   * Proiezione fari appoggiata all'asfalto: segue quota e pendenza della pista,
-   * ma non beccheggio e rollio della carrozzeria (frenate e sospensioni).
+   * Posa dell'auto appoggiata alla pista (quota e pendenza), senza beccheggio e
+   * rollio della carrozzeria. Riusata da fari e ombre di contatto.
    */
-  private syncHeadlightProjection(): void {
+  groundPose(outPosition: THREE.Vector3, outQuaternion: THREE.Quaternion): void {
     const t = this.body.translation();
     const forward = this.forwardVector(this.tmpV1);
     let groundY = t.y - 0.46;
@@ -442,12 +528,19 @@ export class Car {
     if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
     else right.normalize();
     const up = this.tmpRoadUp.crossVectors(forward, right).normalize();
-    const quaternion = this.tmpQ.setFromRotationMatrix(
-      this.tmpRoadMat.makeBasis(right, up, forward),
-    );
+    outPosition.set(t.x, groundY, t.z);
+    outQuaternion.setFromRotationMatrix(this.tmpRoadMat.makeBasis(right, up, forward));
+  }
+
+  /**
+   * Proiezione fari appoggiata all'asfalto: segue quota e pendenza della pista,
+   * ma non beccheggio e rollio della carrozzeria (frenate e sospensioni).
+   */
+  private syncHeadlightProjection(): void {
+    this.groundPose(this.tmpV1, this.tmpQ);
     const mesh = this.visual.headlightBeams;
-    mesh.position.set(t.x, groundY, t.z);
-    mesh.quaternion.copy(quaternion);
+    mesh.position.copy(this.tmpV1);
+    mesh.quaternion.copy(this.tmpQ);
   }
 
   private updateWheelVisuals(dt: number, input: CarInput): void {
@@ -1222,6 +1315,7 @@ export class Car {
     this.impactCounter = 0;
     this.engineSmokeTimer = 0;
     this.syncVisualFromBody();
+    this.snapRenderHistory();
   }
 
   /** Riporta l'auto in un punto della pista, ferma e allineata al verso di marcia. */
@@ -1249,6 +1343,7 @@ export class Car {
       this.sprayTimers[i] = 0;
     }
     this.syncVisualFromBody();
+    this.snapRenderHistory();
     this.updateWheelVisuals(0.016, EMPTY_INPUT);
   }
 

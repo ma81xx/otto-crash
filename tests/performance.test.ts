@@ -3,6 +3,7 @@ import {
   ADAPTIVE_RESOLUTION,
   initialLowPowerScale,
   nextAdaptiveResolution,
+  renderInterpolationAlpha,
   shouldDisableAntialias,
   type AdaptiveResolutionState,
 } from "../src/game/performance";
@@ -44,5 +45,18 @@ describe("risoluzione per dispositivi modesti", () => {
     state = { scale: ADAPTIVE_RESOLUTION.max, slowTime: 0, fastTime: 0 };
     for (let i = 0; i < 80; i++) state = nextAdaptiveResolution(state, 60, 0.1);
     expect(state.scale).toBe(ADAPTIVE_RESOLUTION.max);
+  });
+});
+
+describe("interpolazione tra passi fisici", () => {
+  it("mappa il tempo residuo dell'accumulatore in una frazione 0..1", () => {
+    const step = 1 / 120;
+    expect(renderInterpolationAlpha(0, step)).toBe(0);
+    expect(renderInterpolationAlpha(step / 2, step)).toBeCloseTo(0.5, 5);
+    expect(renderInterpolationAlpha(step, step)).toBe(1);
+    expect(renderInterpolationAlpha(step * 1.7, step)).toBe(1);
+    expect(renderInterpolationAlpha(-0.1, step)).toBe(0);
+    expect(renderInterpolationAlpha(0.1, 0)).toBe(0);
+    expect(renderInterpolationAlpha(Number.NaN, step)).toBe(0);
   });
 });

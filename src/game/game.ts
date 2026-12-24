@@ -5,6 +5,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { FXAAPass } from "three/addons/postprocessing/FXAAPass.js";
 
 import { Track, type StaticSurface, type TrackFrame } from "./track";
 import {
@@ -24,6 +25,7 @@ import {
 import { CAR_MODELS, isCarModelId, parseCarModel, type CarModelId } from "./car-models";
 import { AIDriver, gridSlot, START_GRID } from "./ai";
 import { DebrisSystem } from "./debris";
+import { ContactShadows } from "./contact-shadows";
 import { Effects } from "./effects";
 import { GameAudio } from "./audio";
 import { CameraDirector, type CameraContext, type ShotInfo } from "./camera";
@@ -49,6 +51,7 @@ import {
 import {
   initialLowPowerScale,
   nextAdaptiveResolution,
+  renderInterpolationAlpha,
   shouldDisableAntialias,
 } from "./performance";
 import { clamp, clamp01, formatTime } from "./math";
@@ -229,9 +232,9 @@ const CinematicShader = {
       col = mix(vec3(luma), col, 0.94 - 0.07 * slow);
       col = pow(max(col, vec3(0.0)), vec3(0.985));
 
-      // Grana pellicola molto leggera
+      // Grana pellicola minima: non deve sporcare i bordi già filtrati dall'FXAA.
       float grain = fract(sin(dot(uv * vec2(1237.0, 811.0) + uTime * 0.37, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      col += grain * (0.012 + 0.012 * slow);
+      col += grain * (0.006 + 0.008 * slow);
 
       gl_FragColor = vec4(col, 1.0);
     }
@@ -361,6 +364,7 @@ export class Game {
   private env!: Environment;
   private car!: Car;
   private debris!: DebrisSystem;
+  private contactShadows: ContactShadows | null = null;
   private effects!: Effects;
   private audio = new GameAudio();
   private director!: CameraDirector;
@@ -599,6 +603,7 @@ export class Game {
       paintColor: CAR_MODELS[this.carModel].paint,
     });
     this.createRivals();
+    this.contactShadows = new ContactShadows(this.scene, this.cars.length);
     this.director = new CameraDirector(window.innerWidth / Math.max(1, window.innerHeight), this.track);
     this.camera = this.director.camera;
     this.progress.u = this.track.spawnU;
@@ -625,6 +630,8 @@ export class Game {
   /** Libera il mondo precedente prima di cambiare pista dal menu. */
   private tearDownWorld(): void {
     this.debris?.clearAll();
+    this.contactShadows?.dispose();
+    this.contactShadows = null;
     for (const car of this.cars) car.dispose();
     this.cars = [];
     this.rivals = [];
@@ -728,6 +735,8 @@ export class Game {
     }
     this.renderer.setPixelRatio(this.desiredPixelRatio(quality));
     this.env.applyQuality(quality === "high", this.renderer);
+    // In Prestazioni le ombre dinamiche sono spente: le ombre di contatto danno appoggio alle auto.
+    this.contactShadows?.setVisible(quality !== "high");
     // Prestazioni: meno detriti rigidi attivi (fisica e draw call più leggere).
     this.debris.setLimits(quality === "high" ? 88 : 54, quality === "high" ? 132 : 84);
     this.effects.setRain(this.weather === "rain", quality === "high");
@@ -776,6 +785,9 @@ export class Game {
     const grade = new ShaderPass(CinematicShader);
     composer.addPass(grade);
     composer.addPass(new OutputPass());
+    // Il composer renderizza su una texture senza MSAA: FXAA in LDR dopo l'OutputPass
+    // (che converte in sRGB) è molto più economico di un target multisampled.
+    composer.addPass(new FXAAPass());
     this.composer = composer;
     this.bloomPass = bloom;
     this.gradePass = grade;
@@ -901,12 +913,13 @@ export class Game {
   }
 
   private cameraContext(mode: "menu" | "drive"): CameraContext {
-    const pos = this.car.position(new THREE.Vector3());
+    // La camera insegue la posa interpolata mostrata a schermo, non il passo fisso grezzo.
+    const pos = this.car.getRenderPosition(new THREE.Vector3());
     return {
       mode,
       carPos: pos,
-      carForward: this.car.forwardVector(new THREE.Vector3()),
-      carRight: this.car.rightVector(new THREE.Vector3()),
+      carForward: this.car.getRenderForwardVector(new THREE.Vector3()),
+      carRight: this.car.getRenderRightVector(new THREE.Vector3()),
       carVelocity: this.car.velocity(new THREE.Vector3()),
       speedKmh: this.car.telemetry.speedKmh,
     };
@@ -1281,6 +1294,8 @@ export class Game {
       }
       // Prima del verde la fisica non avanza: auto ferme in griglia e cronometro a zero.
       if (!this.isGridLocked()) {
+        // I contatti dentro il passo leggono il gruppo: va prima riallineato alla posa fisica.
+        for (const car of this.cars) car.restorePhysicsPose();
         const simScale = this.director.timeScale;
         this.accumulator += realDt * simScale;
         let steps = 0;
@@ -1298,6 +1313,11 @@ export class Game {
         this.debris.update(simDt);
       }
     }
+
+    // Il tempo residuo dell'accumulatore viene interpolato tra l'ultimo e il penultimo
+    // passo: senza questo le auto avanzano a salti di 1/120 s, evidenti in velocità.
+    const renderAlpha = renderInterpolationAlpha(this.accumulator, PHYSICS_STEP);
+    for (const car of this.cars) car.applyRenderPose(renderAlpha);
 
     if (this.state !== "paused") {
       const ctx = this.cameraContext(this.state === "menu" ? "menu" : "drive");
@@ -1332,9 +1352,10 @@ export class Game {
       this.gradePass.uniforms.uTime.value = this.elapsedReal;
     }
 
-    const focus = this.car.position(this.tmpV3);
+    const focus = this.car.getRenderPosition(this.tmpV3);
     this.env.update(this.elapsedReal, this.camera, focus);
     this.track.update(this.elapsedReal);
+    this.contactShadows?.update(this.cars);
     if (this.state !== "paused") this.effects.updateRain(this.elapsedReal, this.camera);
     this.render();
   };
@@ -1822,6 +1843,7 @@ export class Game {
       rival.car.placeAt(this.track.frameAtU(u), 0);
       rival.ai.reset(u, 999);
     }
+    this.car.syncRenderHistory();
     this.contactBursts.clear();
     this.accumulator = 0;
     const near = this.track.nearest(pos, undefined);

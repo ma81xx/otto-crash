@@ -320,3 +320,34 @@ export function createSparkleTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 64, 64);
   return toTexture(canvas, false);
 }
+
+/**
+ * Ombra di contatto morbida per la qualità Prestazioni, dove le ombre dinamiche
+ * sono spente: un rettangolo nero con angoli sfumati, centrato sotto l'auto.
+ */
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const [canvas, ctx] = createCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = ((x + 0.5) / size) * 2 - 1;
+      const ny = ((y + 0.5) / size) * 2 - 1;
+      // Superellisse: forma rettangolare dagli angoli arrotondati, più naturale di un ovale.
+      const d = Math.pow(Math.pow(Math.abs(nx), 4) + Math.pow(Math.abs(ny), 4), 0.25);
+      const alpha = Math.pow(smoothstep(1, 0.28, d), 1.25);
+      const i = (y * size + x) * 4;
+      img.data[i] = 0;
+      img.data[i + 1] = 0;
+      img.data[i + 2] = 0;
+      img.data[i + 3] = Math.round(alpha * 216);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 1;
+  tex.needsUpdate = true;
+  return tex;
+}
