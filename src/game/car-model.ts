@@ -96,6 +96,8 @@ export interface CarVisual {
   paintPlain: THREE.MeshPhysicalMaterial;
   lightRed: THREE.MeshStandardMaterial;
   lightWhite: THREE.MeshStandardMaterial;
+  /** Scocca scura dietro le lenti: evita che il fanale emetta luce anche da dietro. */
+  lightHousing: THREE.MeshStandardMaterial;
   glassMaterial: THREE.MeshPhysicalMaterial;
   shardMaterial: THREE.MeshPhysicalMaterial;
 }
@@ -380,6 +382,7 @@ function createMaterials(bodyPaint: number = CAR_COLORS.paint, style: MaterialSt
     metalness: 0.1,
   });
   const headlightBeamMaterial = getHeadlightBeamMaterial();
+  const lightHousing = getLightHousingMaterial();
   const archMat = new THREE.MeshStandardMaterial({
     color: 0x08090c,
     roughness: 0.95,
@@ -403,6 +406,7 @@ function createMaterials(bodyPaint: number = CAR_COLORS.paint, style: MaterialSt
     shardMaterial,
     lightWhite,
     lightRed,
+    lightHousing,
     headlightBeamMaterial,
     archMat,
   };
@@ -498,6 +502,80 @@ function makeGlassPane(
   };
 }
 
+let sharedLightHousingMat: THREE.MeshStandardMaterial | null = null;
+
+/** Scocca scura condivisa dietro le lenti dei fanali (non va eliminata per auto). */
+function getLightHousingMaterial(): THREE.MeshStandardMaterial {
+  if (!sharedLightHousingMat) {
+    sharedLightHousingMat = new THREE.MeshStandardMaterial({
+      color: 0x101218,
+      roughness: 0.52,
+      metalness: 0.35,
+      envMapIntensity: 0.4,
+    });
+  }
+  return sharedLightHousingMat;
+}
+
+/**
+ * Divide le facce di un fanale in due gruppi: solo quelle rivolte verso l'esterno
+ * (+Z per i fari anteriori, -Z per i posteriori) restano lente emissiva, le altre
+ * diventano la scocca scura di copertura. Così il fanale non si accende da dietro.
+ */
+function splitLightFaces(geo: THREE.BufferGeometry, outwardZ: 1 | -1): THREE.BufferGeometry {
+  const source = geo.index ? geo.toNonIndexed() : geo.clone();
+  const pos = source.getAttribute("position");
+  const norm = source.getAttribute("normal");
+  const uv = source.getAttribute("uv");
+  const triCount = Math.floor(pos.count / 3);
+  const lens: number[] = [];
+  const housing: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const i0 = t * 3;
+    const ax = pos.getX(i0), ay = pos.getY(i0), az = pos.getZ(i0);
+    const ux = pos.getX(i0 + 1) - ax, uy = pos.getY(i0 + 1) - ay, uz = pos.getZ(i0 + 1) - az;
+    const vx = pos.getX(i0 + 2) - ax, vy = pos.getY(i0 + 2) - ay, vz = pos.getZ(i0 + 2) - az;
+    const nz = ux * vy - uy * vx;
+    const len = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, nz);
+    const faceZ = len > 1e-8 ? nz / len : 0;
+    (faceZ * outwardZ >= 0.2 ? lens : housing).push(t);
+  }
+
+  const posArr = new Float32Array(triCount * 9);
+  const normArr = norm ? new Float32Array(triCount * 9) : null;
+  const uvArr = uv ? new Float32Array(triCount * 6) : null;
+  const order = lens.concat(housing);
+  for (let o = 0; o < order.length; o++) {
+    const t = order[o];
+    for (let k = 0; k < 3; k++) {
+      const src = t * 3 + k;
+      const dst = o * 3 + k;
+      posArr[dst * 3] = pos.getX(src);
+      posArr[dst * 3 + 1] = pos.getY(src);
+      posArr[dst * 3 + 2] = pos.getZ(src);
+      if (norm && normArr) {
+        normArr[dst * 3] = norm.getX(src);
+        normArr[dst * 3 + 1] = norm.getY(src);
+        normArr[dst * 3 + 2] = norm.getZ(src);
+      }
+      if (uv && uvArr) {
+        uvArr[dst * 2] = uv.getX(src);
+        uvArr[dst * 2 + 1] = uv.getY(src);
+      }
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(posArr, 3));
+  if (normArr) out.setAttribute("normal", new THREE.BufferAttribute(normArr, 3));
+  else out.computeVertexNormals();
+  if (uvArr) out.setAttribute("uv", new THREE.BufferAttribute(uvArr, 2));
+  if (lens.length > 0) out.addGroup(0, lens.length * 3, 0);
+  if (housing.length > 0) out.addGroup(lens.length * 3, housing.length * 3, 1);
+  source.dispose();
+  return out;
+}
+
 function makeSimplePart(
   id: string,
   label: string,
@@ -507,13 +585,20 @@ function makeSimplePart(
   mass: number,
   detachThreshold: number,
 ): SimplePart {
+  let meshMaterial: THREE.Material | THREE.Material[] = material;
+  if ((id.startsWith("headlight-") || id.startsWith("taillight-")) && (zone === "front" || zone === "rear")) {
+    const split = splitLightFaces(geo, zone === "front" ? 1 : -1);
+    geo.dispose();
+    geo = split;
+    meshMaterial = [material, getLightHousingMaterial()];
+  }
   geo.computeBoundingBox();
   const bbox = geo.boundingBox!.clone();
   const centroid = bbox.getCenter(new THREE.Vector3());
   geo.translate(-centroid.x, -centroid.y, -centroid.z);
   // Le posizioni di riposo sono relative al baricentro del pezzo.
   const rest = new Float32Array(geo.getAttribute("position").array as Float32Array);
-  const mesh = new THREE.Mesh(geo, material);
+  const mesh = new THREE.Mesh(geo, meshMaterial);
   mesh.name = `part-${id}`;
   mesh.position.copy(centroid);
   mesh.castShadow = true;
@@ -621,8 +706,10 @@ function buildHeadlightBeamGeometry(opts: BeamOptions = {}): THREE.BufferGeometr
 
   const zNear = opts.zNear ?? 1.95;
   const zFar = opts.zFar ?? 16.0;
-  const halfNear = opts.halfNear ?? 0.8;
-  const halfFar = opts.halfFar ?? 2.75;
+  // Fascio notturno più ampio: stesso numero di draw call e nessuna luce extra.
+  const BEAM_WIDTH_SCALE = 1.3;
+  const halfNear = (opts.halfNear ?? 0.8) * BEAM_WIDTH_SCALE;
+  const halfFar = (opts.halfFar ?? 2.75) * BEAM_WIDTH_SCALE;
   const center = opts.cx ?? 0.72;
   const rows = 16;
   for (const side of [-1, 1] as const) {
@@ -1399,6 +1486,7 @@ function createOriginalCarVisual(bodyPaint: number = CAR_COLORS.paint): CarVisua
     paintPlain: mats.paintPlain,
     lightRed: mats.lightRed,
     lightWhite: mats.lightWhite,
+    lightHousing: mats.lightHousing,
     glassMaterial: mats.glassMaterial,
     shardMaterial: mats.shardMaterial,
   };

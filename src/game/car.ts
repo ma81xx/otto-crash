@@ -292,6 +292,25 @@ export class Car {
     this.visual.lightWhite.emissiveIntensity = headlightEmissive(l);
   }
 
+  /**
+   * In qualità Alta il composer HDR con bloom enfatizza il sole riflesso sulle
+   * scocche: vernice e clearcoat restano lucidi ma con una risposta più morbida.
+   */
+  setReflectionQuality(high: boolean): void {
+    const envIntensity = high ? 0.78 : 1.1;
+    const coatRoughness = high ? 0.095 : 0.055;
+    for (const mat of [this.visual.paint, this.visual.paintPlain]) {
+      if (
+        Math.abs(mat.envMapIntensity - envIntensity) < 1e-4 &&
+        Math.abs(mat.clearcoatRoughness - coatRoughness) < 1e-4
+      ) {
+        continue;
+      }
+      mat.envMapIntensity = envIntensity;
+      mat.clearcoatRoughness = coatRoughness;
+    }
+  }
+
   /** Con pioggia le ruote a contatto sollevano spruzzi proporzionati a velocità e derapata. */
   setRain(active: boolean): void {
     this.rainActive = active;
@@ -528,8 +547,10 @@ export class Car {
     if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
     else right.normalize();
     const up = this.tmpRoadUp.crossVectors(forward, right).normalize();
-    outPosition.set(t.x, groundY, t.z);
+    // Prima la rotazione: outPosition può essere lo stesso vettore temporaneo di
+    // forward (come in syncHeadlightProjection) e non deve sovrascriverlo.
     outQuaternion.setFromRotationMatrix(this.tmpRoadMat.makeBasis(right, up, forward));
+    outPosition.set(t.x, groundY, t.z);
   }
 
   /**
@@ -1365,7 +1386,9 @@ export class Car {
       if (mesh.geometry) geometries.add(mesh.geometry);
       const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of list) {
-        if (mat && mat !== this.visual.headlightBeamMaterial) materials.add(mat);
+        if (mat && mat !== this.visual.headlightBeamMaterial && mat !== this.visual.lightHousing) {
+          materials.add(mat);
+        }
       }
     });
     for (const geo of geometries) geo.dispose();

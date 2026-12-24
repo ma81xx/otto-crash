@@ -735,6 +735,7 @@ export class Game {
     }
     this.renderer.setPixelRatio(this.desiredPixelRatio(quality));
     this.env.applyQuality(quality === "high", this.renderer);
+    for (const car of this.cars) car.setReflectionQuality(quality === "high");
     // In Prestazioni le ombre dinamiche sono spente: le ombre di contatto danno appoggio alle auto.
     this.contactShadows?.setVisible(quality !== "high");
     // Prestazioni: meno detriti rigidi attivi (fisica e draw call più leggere).
@@ -780,7 +781,7 @@ export class Game {
     composer.setSize(w, h);
     const renderPass = new RenderPass(this.scene, this.camera);
     composer.addPass(renderPass);
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.22, 0.36, 1.18);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.17, 0.32, 1.38);
     composer.addPass(bloom);
     const grade = new ShaderPass(CinematicShader);
     composer.addPass(grade);
@@ -980,6 +981,7 @@ export class Game {
       next.body.resetTorques(true);
     }
     next.postStep(0, EMPTY_INPUT);
+    next.setReflectionQuality(this.quality === "high");
     next.setHeadlights(WEATHER_LOOKS[this.weather].headlights);
     next.setRain(this.weather === "rain");
     next.setDirt(this.track.def.surface === "dirt");

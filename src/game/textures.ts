@@ -285,7 +285,7 @@ export function createHeadlightProjectionTexture(): THREE.CanvasTexture {
     const t = 1 - y / (height - 1);
     const nearFade = smoothstep(0, 0.035, t);
     const along = nearFade * Math.pow(1 - t, 1.5) * (0.82 + 0.18 * Math.exp(-t * 14));
-    const beamHalf = 0.36 + 0.56 * t;
+    const beamHalf = 0.44 + 0.52 * t;
     for (let x = 0; x < width; x++) {
       const u = x / (width - 1);
       const nx = Math.abs(u * 2 - 1);

@@ -43,6 +43,7 @@ export interface VariantMaterials {
   shardMaterial: THREE.MeshPhysicalMaterial;
   lightWhite: THREE.MeshStandardMaterial;
   lightRed: THREE.MeshStandardMaterial;
+  lightHousing: THREE.MeshStandardMaterial;
   headlightBeamMaterial: THREE.MeshBasicMaterial;
   archMat: THREE.MeshStandardMaterial;
 }
@@ -1667,6 +1668,7 @@ export function buildVariantCar(
     paintPlain: mats.paintPlain,
     lightRed: mats.lightRed,
     lightWhite: mats.lightWhite,
+    lightHousing: mats.lightHousing,
     glassMaterial: mats.glassMaterial,
     shardMaterial: mats.shardMaterial,
   };
