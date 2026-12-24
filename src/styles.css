@@ -607,6 +607,32 @@ kbd {
   transition: transform 0.45s var(--ease-out);
 }
 
+/* Minimappa in sovraimpressione: tracciato, freccia del giocatore e rivali */
+
+.minimap-card {
+  position: absolute;
+  top: 88px;
+  right: 26px;
+  z-index: 2;
+  width: 148px;
+  padding: 7px;
+  transition:
+    opacity 0.35s ease,
+    transform 0.35s var(--ease-out);
+}
+
+.minimap-card::before {
+  top: 10px;
+  bottom: 10px;
+}
+
+.minimap-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
 /* Indicatore unico: contagiri con velocità digitale e marcia */
 
 .drive-hud {
@@ -1733,6 +1759,13 @@ kbd {
     padding-left: 8px;
   }
 
+  .minimap-card {
+    top: 68px;
+    right: 12px;
+    width: 128px;
+    padding: 6px;
+  }
+
   .drive-hud {
     left: 12px;
     bottom: 12px;
@@ -2086,6 +2119,16 @@ kbd {
 
 .app.is-touch .integrity-bar {
   height: 3px;
+}
+
+/* Su touch la minimappa sta sotto il timer, lontana da sterzo e pedali. */
+.app.is-touch .minimap-card {
+  top: calc(64px + env(safe-area-inset-top, 0px));
+  right: auto;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  width: clamp(82px, 27vh, 104px);
+  width: clamp(82px, 27dvh, 104px);
+  padding: 5px;
 }
 
 .app.is-touch .hud-top-center {

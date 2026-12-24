@@ -69,7 +69,8 @@ src/game/
   input.ts                  tastiera e stato touch con assi smorzati
   performance.ts            scala iniziale e risoluzione adattiva (testata)
   touch.ts                  comandi touch multi-dito e rilevamento dispositivo
-  ui.ts                     aggiornamento DOM/HUD e pulsanti
+  ui.ts                     aggiornamento DOM/HUD, minimappa e pulsanti
+  minimap.ts                proiezione, inquadratura e orientamento della minimappa (puro, testato)
   textures.ts               texture procedurali canvas
   math.ts                   helper numerici e formattazione
 tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
@@ -85,6 +86,7 @@ tests/countdown.test.ts     test unitari su fasi e tempi del countdown di parten
 tests/camera-look.test.ts   test unitari su orbita touch e ritorno della telecamera
 tests/car-models.test.ts    test unitari su catalogo, validazione e scorrimento dei modelli auto
 tests/tracks.test.ts        test unitari su catalogo, geometria, pendenze e giri dei tracciati
+tests/minimap.test.ts       test unitari su proiezione, inquadratura e orientamento della minimappa
 tests/pwa.test.ts           test unitari su URL versionato e reload del service worker
 docs/screenshots/           screenshot usati nel README (versionati)
 ```
@@ -369,7 +371,14 @@ docs/screenshots/           screenshot usati nel README (versionati)
   digitale (`#speed-value`), marcia (`#gear-value`) e piccolo valore `#rpm-value`.
   Non rimettere l'arco sulla velocità né separare la velocità in una card.
   In alto restano solo `.timing-card` (giro compatto + miglior giro) e
-  `.status-card` (danni + integrità compatti). `.telemetry-card`, `.damage-pips`,
+  `.status-card` (danni + integrità compatti). La **minimappa** `.minimap-card` è
+  un canvas in sovraimpressione dentro l'HUD: sotto `.status-card` in alto a destra
+  su desktop, sotto `.timing-card` in alto a sinistra su touch per non coprire
+  sterzo e pedali. Disegna sagoma della pista, linea di partenza, rivali con il
+  colore della carrozzeria e freccia del giocatore; si aggiorna con l'HUD a 20 Hz
+  tramite `GameUI.setMinimapTrack()`/`updateMinimap()` e le funzioni pure in
+  `minimap.ts`. Su touch eredita il background senza blur di `.hud-panel`; durante
+  il cinema si nasconde con gli altri `.hud-panel`. `.telemetry-card`, `.damage-pips`,
   `.key-hints`, `.score-card`, `.integrity-card` e `.digital-speed` sono stati
   rimossi: non reintrodurli senza richiesta. Su touch l'indicatore sta in alto al
   centro; su desktop in basso a sinistra.
@@ -530,8 +539,8 @@ progresso e classifica di gara (`tests/race.test.ts`), prestazioni per integrit�
 (`tests/car-performance.test.ts`), meteo/budget pioggia e spruzzi (`tests/weather.test.ts`),
 countdown di partenza (`tests/countdown.test.ts`), orbita touch della telecamera
 (`tests/camera-look.test.ts`), strisciamento sui muretti (`tests/wall-scrape.test.ts`),
-catalogo dei modelli auto (`tests/car-models.test.ts`) e aggiornamento PWA
-(`tests/pwa.test.ts`).
+catalogo dei modelli auto (`tests/car-models.test.ts`), proiezione e orientamento
+della minimappa (`tests/minimap.test.ts`) e aggiornamento PWA (`tests/pwa.test.ts`).
 Aggiungete test per ogni nuova funzione pura; evitare test che dipendono da WebGL o DOM.
 
 ### Collaudo rapido nel browser

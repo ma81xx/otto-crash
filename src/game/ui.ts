@@ -1,8 +1,16 @@
 import type { FullscreenState } from "./fullscreen";
-import { clamp01, formatTime, padScore } from "./math";
+import { TAU, clamp01, formatTime, padScore } from "./math";
 import { isWeatherMode, type WeatherMode } from "./weather";
 import { CAR_MODELS, isCarModelId, type CarModelId } from "./car-models";
-import { isTrackId, type TrackId } from "./track-defs";
+import {
+  createMinimapProjection,
+  minimapHeadingAngle,
+  projectMinimapPoint,
+  type MinimapPoint,
+  type MinimapProjection,
+} from "./minimap";
+import { isTrackId, type TrackDef, type TrackId } from "./track-defs";
+import { buildTrackShape } from "./track-shape";
 
 export type QualityLevel = "high" | "low";
 
@@ -21,6 +29,23 @@ export interface UIHandlers {
   onRaceRestart: () => void;
 }
 
+export interface MinimapVehicleData {
+  x: number;
+  z: number;
+  forwardX: number;
+  forwardZ: number;
+}
+
+export interface MinimapRivalData extends MinimapVehicleData {
+  color: string;
+  dead: boolean;
+}
+
+export interface MinimapData {
+  player: MinimapVehicleData & { dead: boolean };
+  rivals: MinimapRivalData[];
+}
+
 export interface HudData {
   lapTime: number;
   lapRunning: boolean;
@@ -32,6 +57,7 @@ export interface HudData {
   score: number;
   integrity: number;
   position: number;
+  minimap: MinimapData;
 }
 
 export interface RivalMarkerData {
@@ -109,6 +135,11 @@ export class GameUI {
   private racePosition = byId<HTMLElement>("race-position");
   private raceField = byId<HTMLElement>("race-field");
   private rivalLayer = byId<HTMLDivElement>("rival-markers");
+  private minimapCanvas = byId<HTMLCanvasElement>("minimap-canvas");
+  private minimapCtx = this.minimapCanvas.getContext("2d");
+  private minimapProjection: MinimapProjection | null = null;
+  private minimapOutline: MinimapPoint[] = [];
+  private minimapStart: { x: number; y: number; angle: number } | null = null;
   private raceOver = byId<HTMLDivElement>("race-over");
   private raceTitle = byId<HTMLElement>("race-title");
   private raceSubtitle = byId<HTMLParagraphElement>("race-subtitle");
@@ -173,6 +204,109 @@ export class GameUI {
       btn.addEventListener("click", () => handlers.onFullscreen());
     }
     this.raceRestartBtn.addEventListener("click", () => handlers.onRaceRestart());
+  }
+
+  /** Prepara la sagoma del tracciato sulla minimappa; le auto vengono disegnate a ogni HUD. */
+  setMinimapTrack(def: TrackDef): void {
+    const shape = buildTrackShape(def);
+    const projection = createMinimapProjection(shape.points);
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+    this.minimapProjection = projection;
+    this.minimapOutline = shape.points.map((p) => {
+      const q = projectMinimapPoint(projection, p.x, p.z);
+      return { x: q.x * w, y: q.y * h };
+    });
+    const n = shape.points.length;
+    if (n >= 2) {
+      const first = shape.points[0];
+      const next = shape.points[1];
+      const prev = shape.points[n - 1];
+      const start = projectMinimapPoint(projection, first.x, first.z);
+      this.minimapStart = {
+        x: start.x * w,
+        y: start.y * h,
+        angle: minimapHeadingAngle(next.x - prev.x, next.z - prev.z),
+      };
+    } else {
+      this.minimapStart = null;
+    }
+    this.drawMinimapBase();
+  }
+
+  private drawMinimapBase(): void {
+    const ctx = this.minimapCtx;
+    if (!ctx || this.minimapOutline.length < 2) return;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(this.minimapOutline[0].x, this.minimapOutline[0].y);
+    for (let i = 1; i < this.minimapOutline.length; i++) {
+      ctx.lineTo(this.minimapOutline[i].x, this.minimapOutline[i].y);
+    }
+    ctx.closePath();
+    ctx.lineWidth = 30;
+    ctx.strokeStyle = "rgba(4, 6, 11, 0.82)";
+    ctx.stroke();
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = "rgba(246, 240, 228, 0.84)";
+    ctx.stroke();
+    if (this.minimapStart) {
+      const s = this.minimapStart;
+      const px = Math.cos(s.angle) * 12;
+      const py = Math.sin(s.angle) * 12;
+      ctx.beginPath();
+      ctx.moveTo(s.x - px, s.y - py);
+      ctx.lineTo(s.x + px, s.y + py);
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = "#ff5b1f";
+      ctx.stroke();
+    }
+  }
+
+  private updateMinimap(data: MinimapData): void {
+    this.drawMinimapBase();
+    const ctx = this.minimapCtx;
+    const projection = this.minimapProjection;
+    if (!ctx || !projection) return;
+    const w = this.minimapCanvas.width;
+    const h = this.minimapCanvas.height;
+
+    for (const rival of data.rivals) {
+      const q = projectMinimapPoint(projection, rival.x, rival.z);
+      const x = Math.min(w - 21, Math.max(21, q.x * w));
+      const y = Math.min(h - 21, Math.max(21, q.y * h));
+      ctx.beginPath();
+      ctx.arc(x, y, 15, 0, TAU);
+      ctx.fillStyle = rival.dead ? "#6b6f78" : rival.color;
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "rgba(7, 9, 14, 0.92)";
+      ctx.stroke();
+    }
+
+    const player = data.player;
+    const q = projectMinimapPoint(projection, player.x, player.z);
+    const x = Math.min(w - 30, Math.max(30, q.x * w));
+    const y = Math.min(h - 30, Math.max(30, q.y * h));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(minimapHeadingAngle(player.forwardX, player.forwardZ));
+    ctx.beginPath();
+    ctx.moveTo(0, -28);
+    ctx.lineTo(21, 19);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-21, 19);
+    ctx.closePath();
+    ctx.fillStyle = player.dead ? "#6b6f78" : "#ff5b1f";
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "#f6f0e4";
+    ctx.stroke();
+    ctx.restore();
   }
 
   setRivalCount(count: number): void {
@@ -477,5 +611,6 @@ export class GameUI {
       this.integrityFill.style.transform = `scaleX(${clamp01(data.integrity)})`;
       this.lastHud.integrity = integrityPct;
     }
+    this.updateMinimap(data.minimap);
   }
 }

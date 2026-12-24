@@ -30,7 +30,13 @@ import { CameraDirector, type CameraContext, type ShotInfo } from "./camera";
 import { InputController } from "./input";
 import { prefersTouchControls, TouchControls } from "./touch";
 import { FullscreenController } from "./fullscreen";
-import { GameUI, type CinemaCaption, type HudData, type QualityLevel } from "./ui";
+import {
+  GameUI,
+  type CinemaCaption,
+  type HudData,
+  type MinimapData,
+  type QualityLevel,
+} from "./ui";
 import { shouldTriggerSlowMo } from "./slowmo";
 import {
   computeRacePositions,
@@ -279,6 +285,7 @@ interface Rival {
   car: Car;
   ai: AIDriver;
   name: string;
+  color: string;
   slot: number;
   launchDelay: number;
 }
@@ -425,6 +432,8 @@ export class Game {
   private tmpV2 = new THREE.Vector3();
   private tmpV3 = new THREE.Vector3();
   private tmpV4 = new THREE.Vector3();
+  private minimapPos = new THREE.Vector3();
+  private minimapForward = new THREE.Vector3();
   private tmpQ = new THREE.Quaternion();
 
   // ───────────────────────────── Init ─────────────────────────────
@@ -470,6 +479,7 @@ export class Game {
       },
       onRaceRestart: () => this.restartFromRace(),
     });
+    this.ui.setMinimapTrack(this.track.def);
     this.ui.setRivalCount(this.rivals.length);
     this.ui.setQuality(this.quality);
     this.ui.setWeather(this.weather);
@@ -550,6 +560,7 @@ export class Game {
         car,
         ai,
         name: profile.name,
+        color: `#${profile.color.toString(16).padStart(6, "0")}`,
         slot,
         launchDelay,
       });
@@ -659,6 +670,7 @@ export class Game {
     this.input.resetAxes();
     this.tearDownWorld();
     this.buildWorld(trackId);
+    this.ui.setMinimapTrack(this.track.def);
     this.ui.setRivalCount(this.rivals.length);
     this.ui.setTrack(trackId, this.trackNote());
     this.applyWeather(this.weather, true);
@@ -1740,6 +1752,25 @@ export class Game {
 
   // ───────────────────────────── HUD ─────────────────────────────
 
+  private buildMinimapData(): MinimapData {
+    const p = this.car.position(this.minimapPos);
+    const pf = this.car.forwardVector(this.minimapForward);
+    const player = { x: p.x, z: p.z, forwardX: pf.x, forwardZ: pf.z, dead: this.car.isWrecked };
+    const rivals = this.rivals.map((rival) => {
+      const rp = rival.car.position(this.minimapPos);
+      const rf = rival.car.forwardVector(this.minimapForward);
+      return {
+        x: rp.x,
+        z: rp.z,
+        forwardX: rf.x,
+        forwardZ: rf.z,
+        color: rival.color,
+        dead: rival.car.isWrecked,
+      };
+    });
+    return { player, rivals };
+  }
+
   private buildHudData(): HudData {
     const t = this.car.telemetry;
     return {
@@ -1753,6 +1784,7 @@ export class Game {
       score: this.score,
       integrity: this.car.getIntegrity(),
       position: this.racePositions[0] ?? 1,
+      minimap: this.buildMinimapData(),
     };
   }
 
