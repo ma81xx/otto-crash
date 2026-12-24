@@ -10,6 +10,12 @@ import {
 } from "./race";
 import type { Track } from "./track";
 import type { TrackGridDef } from "./track-defs";
+import {
+  AIRacecraft,
+  type AILevel,
+  type RacecraftPlan,
+  type RacecraftSnapshot,
+} from "./ai-racecraft";
 
 /** Griglia di partenza a due colonne: slot pari a lateral negativo, dispari a positivo. */
 export const START_GRID = {
@@ -155,6 +161,12 @@ export interface AIDriverConfig {
   steerResponse?: number;
 }
 
+/** Giocatore osservato dalla condotta di gara, con progresso continuo in giri. */
+export interface AIDriverOpponent {
+  car: Car;
+  progress: number;
+}
+
 /**
  * Pilota automatico per le auto rivali: segue la linea della pista con una
  * traiettoria personale, rallenta in curva usando la curvatura precalcolata e
@@ -179,15 +191,19 @@ export class AIDriver {
   private stuckTime = 0;
   private wrongWayTime = 0;
   private flippedTime = 0;
+  private readonly racecraft: AIRacecraft;
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpForward = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
   private readonly tmpTarget = new THREE.Vector3();
+  private readonly tmpOpponentPos = new THREE.Vector3();
+  private readonly tmpOpponentForward = new THREE.Vector3();
 
   constructor(
     private readonly car: Car,
     private readonly track: Track,
     private readonly config: AIDriverConfig,
+    level: AILevel = "base",
   ) {
     this.u = wrap01(config.startU);
     this.sampleIndex = Math.floor(this.u * this.track.def.samples) % this.track.def.samples;
@@ -198,6 +214,15 @@ export class AIDriver {
     this.brakeDecel = clamp(config.brakeDecel ?? 8, 4, 14);
     this.maxLatAccel = clamp(config.maxLatAccel ?? 7.5, 4, 14);
     this.steerResponse = clamp(config.steerResponse ?? 1, 0.7, 1.3);
+    this.racecraft = new AIRacecraft(level);
+  }
+
+  setLevel(level: AILevel): void {
+    this.racecraft.setLevel(level);
+  }
+
+  racecraftSnapshot(): RacecraftSnapshot {
+    return this.racecraft.snapshot();
   }
 
   reset(u = this.config.startU, reaction = this.config.reactionTime): void {
@@ -212,6 +237,7 @@ export class AIDriver {
     this.flippedTime = 0;
     this.recoveries = 0;
     this.raceTracker = createRaceTracker(this.track.raceLaps);
+    this.racecraft.reset();
     this.writeInput(0, 0, 0, false);
   }
 
@@ -227,7 +253,7 @@ export class AIDriver {
     return this.raceTracker.laps;
   }
 
-  update(dt: number): CarInput {
+  update(dt: number, opponent?: AIDriverOpponent): CarInput {
     const car = this.car;
     const prevU = this.u;
     const pos = car.position(this.tmpPos);
@@ -238,6 +264,7 @@ export class AIDriver {
 
     // Auto distrutta: resta ferma dov'è, senza recupero automatico.
     if (car.isWrecked) {
+      this.racecraft.idle(dt);
       this.reaction = 0;
       this.steer = damp(this.steer, 0, 10, dt);
       this.throttle = 0;
@@ -251,6 +278,7 @@ export class AIDriver {
 
     if (this.reaction > 0) {
       this.reaction -= dt;
+      this.racecraft.idle(dt);
       this.steer = damp(this.steer, 0, 10, dt);
       this.throttle = 0;
       this.brake = 0;
@@ -264,11 +292,19 @@ export class AIDriver {
     const speed = Math.abs(forwardSpeed);
     const currentSample = this.track.samples[this.sampleIndex];
     const headingDot = forward.x * currentSample.forward.x + forward.z * currentSample.forward.z;
+    const racecraft = opponent
+      ? this.updateRacecraft(dt, opponent, pos, forward, forwardSpeed)
+      : this.racecraft.idle(dt);
 
     // Traiettoria personale + taglio dell'interno: il punto bersaglio è sulla linea
     // calcolata all'altezza del punto di aggancio, non semplicemente traslato.
+    // In attacco la condotta di gara può imporre il lato del giocatore.
     const samplesPerMeter = this.track.samples.length / this.track.length;
-    const lookahead = clamp(4.4 + speed * 0.48, 5, 13.5);
+    // Nei contatti mirati si guarda più vicino, così la sterzata raggiunge l'auto rivale.
+    const lookahead =
+      racecraft.contact === "none"
+        ? clamp(4.4 + speed * 0.48, 5, 13.5)
+        : clamp(2.8 + speed * 0.16, 3.5, 7);
     const targetU = wrap01(this.u + lookahead / this.track.length);
     const aheadFrame = this.track.frameAtU(targetU);
     const baseLane = clamp(
@@ -282,7 +318,11 @@ export class AIDriver {
       samplesPerMeter,
       this.lineSkill,
     );
-    const lane = clamp(baseLane + cornerBias, -this.maxLineOffset, this.maxLineOffset);
+    const racecraftLane =
+      racecraft.laneOverride === null
+        ? null
+        : clamp(racecraft.laneOverride, -this.maxLineOffset, this.maxLineOffset);
+    const lane = racecraftLane ?? clamp(baseLane + cornerBias, -this.maxLineOffset, this.maxLineOffset);
     this.tmpTarget.copy(aheadFrame.pos).addScaledVector(aheadFrame.right, lane);
     const steerTarget = clamp(
       steerToPoint(forward.x, forward.z, this.tmpTarget.x - pos.x, this.tmpTarget.z - pos.z) *
@@ -295,7 +335,9 @@ export class AIDriver {
     // prossimi metri (v = sqrt(v_curva² + 2·a_frenata·distanza)). L'integrità ridotta
     // scala sia il limite sia la velocità di curva, come per il giocatore.
     const integrityFactor = integrityPerformanceFactor(car.telemetry.integrity);
-    const maxSpeed = (this.config.maxSpeed ?? 25.5) * this.config.pace * integrityFactor;
+    // Il boost alza solo il limite di punta: la velocità di curva resta quella del pilota.
+    const maxSpeed =
+      (this.config.maxSpeed ?? 25.5) * this.config.pace * integrityFactor * racecraft.boostMultiplier;
     const cornerLimit =
       cornerEntrySpeedLimit(
         this.track.curvature,
@@ -343,6 +385,44 @@ export class AIDriver {
     return this.input;
   }
 
+  private updateRacecraft(
+    dt: number,
+    opponent: AIDriverOpponent,
+    pos: THREE.Vector3,
+    forward: THREE.Vector3,
+    rivalSpeed: number,
+  ): RacecraftPlan {
+    const player = opponent.car;
+    const playerPos = player.position(this.tmpOpponentPos);
+    const playerNearest = this.track.nearest(playerPos, this.sampleIndex, 72);
+    const pRight = playerNearest.sample.right;
+    const playerLateral =
+      (playerPos.x - playerNearest.sample.pos.x) * pRight.x +
+      (playerPos.z - playerNearest.sample.pos.z) * pRight.z;
+    const currentSample = this.track.samples[this.sampleIndex];
+    const rivalLateral =
+      (pos.x - currentSample.pos.x) * currentSample.right.x +
+      (pos.z - currentSample.pos.z) * currentSample.right.z;
+    const playerForward = player.forwardVector(this.tmpOpponentForward);
+    const aligned = forward.x * playerForward.x + forward.z * playerForward.z > 0.25;
+    const curvature = this.track.signedCurvature[this.sampleIndex] ?? 0;
+    const insideSide: -1 | 0 | 1 = curvature > 1e-4 ? 1 : curvature < -1e-4 ? -1 : 0;
+    // Positivo = giocatore davanti. Il progresso continuo evita errori sul giro.
+    const gapMeters = (opponent.progress - this.raceProgress) * this.track.length;
+    return this.racecraft.update(dt, {
+      active: true,
+      gapMeters,
+      rivalLateral,
+      playerLateral,
+      halfWidth: this.track.halfWidth,
+      insideSide,
+      rivalSpeed,
+      playerSpeed: player.telemetry.forwardSpeed,
+      playerWrecked: player.isWrecked,
+      playerAligned: aligned,
+    });
+  }
+
   private recover(): void {
     const u = wrap01(this.u + 0.006);
     const frame = this.track.frameAtU(u);
@@ -357,6 +437,7 @@ export class AIDriver {
     this.flippedTime = 0;
     this.reaction = 0.25;
     this.recoveries++;
+    this.racecraft.reset();
     this.writeInput(0, 0, 0, false);
   }
 

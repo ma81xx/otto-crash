@@ -1040,6 +1040,19 @@ kbd {
   color: #1d1304;
 }
 
+.segmented-ai {
+  border-color: rgba(178, 132, 255, 0.3);
+}
+
+.segmented-ai .seg-label {
+  color: #c9a8ff;
+}
+
+.segmented-ai .seg-btn.is-active {
+  background: linear-gradient(100deg, #9b6bff 0%, #c7a1ff 100%);
+  color: #160b2b;
+}
+
 /* Selettore della carrozzeria: striscia orizzontale compatta, con descrizione sotto. */
 
 .car-picker {
