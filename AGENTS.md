@@ -54,6 +54,7 @@ src/game/
   environment.ts            cielo shader, luci, prato, colline, alberi, tribuna, torri, lampioni
   weather.ts                tipi/configurazioni meteo e budget pioggia/spruzzi (testata)
   car.ts                    fisica auto, telemetria, danni, dettaglio pannelli, frattura vetri, spruzzi
+  brake-balance.ts          ripartizione freni e modulazione in sterzata (puro, testato)
   car-models.ts             catalogo modelli auto, nomi, categorie, vernici e parsing scelta (puro, testato)
   car-model.ts              materiali, helper geometrici, modello originale e dispatcher delle carrozzerie
   car-variants.ts           specifiche e geometria procedurale delle sette carrozzerie aggiuntive
@@ -75,6 +76,7 @@ src/game/
   math.ts                   helper numerici e formattazione
 tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
 tests/input.test.ts         test unitari su input touch e smorzamento assi
+tests/brake-balance.test.ts test unitari su ripartizione freni e stabilità in sterzata
 tests/ai.test.ts            test unitari su griglia di partenza e sterzo IA
 tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
 tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
@@ -125,6 +127,14 @@ docs/screenshots/           screenshot usati nel README (versionati)
   danni i collider statici mappati in `Track.staticSurfaces` (`wall`, `pillar`) e gli
   urti tra auto diverse (`COLLISION.CAR` è incluso nel filtro dei collider auto).
   I contatti con `road`, detriti o vetri vanno ignorati.
+- **Frenata e stabilità:** `brake-balance.ts` (`distributeBraking`,
+  `wheelFrictionSlip`, puri e testati in `tests/brake-balance.test.ts`) gestisce la
+  ripartizione. A ruote dritte resta 50/50 a forza storica; ad alta velocità
+  (12–34 m/s) con sterzo oltre 0,005–0,05 la forza cala fino al 12% e si sposta al
+  70% davanti, mentre il posteriore sale a `frictionSlip` 2,85 solo in frenata.
+  Serve a evitare il testacoda in staccata: non riportare il freno a forza piena in
+  sterzata. Freno a mano e auto distrutta restano sui valori storici (posteriore a 1,3
+  col freno a mano per conservare la derapata).
 - **Punto d'impatto:** va congelato nello spazio locale dell'auto *al momento
   dell'urto* (vedi `processContactEvents` → `burst.lx/ly/lz`). Non riconvertire un
   punto world usando la posa dell'auto dopo che si è mossa: il pannello verrebbe
