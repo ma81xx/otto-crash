@@ -24,6 +24,13 @@ import {
 } from "./car";
 import { CAR_MODELS, isCarModelId, parseCarModel, type CarModelId } from "./car-models";
 import { AIDriver, gridSlot, START_GRID } from "./ai";
+import {
+  AI_LEVEL_LABELS,
+  isAILevel,
+  parseAILevel,
+  type AILevel,
+  type RacecraftSnapshot,
+} from "./ai-racecraft";
 import { DebrisSystem } from "./debris";
 import { ContactShadows } from "./contact-shadows";
 import { Effects } from "./effects";
@@ -77,6 +84,7 @@ const SLOWMO_KEY = "otto.slowmo.v1";
 const WEATHER_KEY = "otto.weather.v1";
 const CAR_MODEL_KEY = "otto.car.v1";
 const TRACK_KEY = "otto.track.v1";
+const AI_LEVEL_KEY = "otto.ai.v1";
 const COLLISION_GAIN = 0.5;
 
 function bestLapKey(trackId: TrackId): string {
@@ -302,12 +310,14 @@ export interface RivalDebugState {
   integrity: number;
   raceLaps: number;
   position: number;
+  racecraft: RacecraftSnapshot;
 }
 
 export interface DebugState {
   state: string;
   quality: QualityLevel;
   weather: WeatherMode;
+  aiLevel: AILevel;
   carModel: CarModelId;
   carName: string;
   trackId: TrackId;
@@ -383,6 +393,7 @@ export class Game {
   private state: "menu" | "playing" | "paused" | "finished" = "menu";
   private quality: QualityLevel = "low";
   private weather: WeatherMode = "sun";
+  private aiLevel: AILevel = "base";
   private carModel: CarModelId = "originale";
   private trackId: TrackId = "otto";
   private audioMuted = false;
@@ -471,6 +482,7 @@ export class Game {
       onRestart: () => this.restartFromPause(),
       onQuality: (q) => this.applyQuality(q),
       onWeather: (w) => this.applyWeather(w),
+      onAILevel: (level) => this.setAILevel(level),
       onTrack: (track) => this.setTrack(track),
       onCarModel: (model) => this.setCarModel(model),
       onAudioToggle: () => this.toggleAudio(),
@@ -487,6 +499,7 @@ export class Game {
     this.ui.setRivalCount(this.rivals.length);
     this.ui.setQuality(this.quality);
     this.ui.setWeather(this.weather);
+    this.ui.setAILevel(this.aiLevel);
     this.ui.setTrack(this.trackId, this.trackNote());
     this.ui.setCarModel(this.carModel);
     this.ui.setAudioMuted(this.audioMuted);
@@ -559,7 +572,7 @@ export class Game {
         brakeDecel: profile.brakeDecel,
         maxLatAccel: profile.maxLatAccel,
         steerResponse: profile.steerResponse,
-      });
+      }, this.aiLevel);
       this.rivals.push({
         car,
         ai,
@@ -708,6 +721,7 @@ export class Game {
       if (slowmo === "0") this.slowMoEnabled = false;
       else if (slowmo === "1") this.slowMoEnabled = true;
       this.weather = parseWeather(localStorage.getItem(WEATHER_KEY));
+      this.aiLevel = parseAILevel(localStorage.getItem(AI_LEVEL_KEY));
       this.carModel = parseCarModel(localStorage.getItem(CAR_MODEL_KEY));
       this.trackId = parseTrackId(localStorage.getItem(TRACK_KEY));
       const best = Number(localStorage.getItem(bestLapKey(this.trackId)));
@@ -764,6 +778,16 @@ export class Game {
       this.saveSetting(WEATHER_KEY, weather);
       if (this.state === "playing") this.ui.showToast(`METEO · ${WEATHER_LABELS[weather]}`, 1400);
     }
+  }
+
+  /** Cambia la condotta delle rivali senza ricreare auto né toccare la fisica. */
+  private setAILevel(level: AILevel): void {
+    if (!isAILevel(level)) return;
+    this.aiLevel = level;
+    for (const rival of this.rivals) rival.ai.setLevel(level);
+    this.ui.setAILevel(level);
+    this.saveSetting(AI_LEVEL_KEY, level);
+    if (this.state === "playing") this.ui.showToast(`AVVERSARI · ${AI_LEVEL_LABELS[level]}`, 1400);
   }
 
   private buildComposer(): void {
@@ -1378,8 +1402,9 @@ export class Game {
       preA.y = a.y;
       preA.z = a.z;
     }
+    const playerProgress = raceProgress(this.playerRace, this.progress.u);
     for (const rival of this.rivals) {
-      rival.car.preStep(dt, rival.ai.update(dt));
+      rival.car.preStep(dt, rival.ai.update(dt, { car: this.car, progress: playerProgress }));
     }
     this.car.preStep(dt, input);
     this.world.step(this.eventQueue);
@@ -1884,12 +1909,14 @@ export class Game {
         integrity: Number(rival.car.getIntegrity().toFixed(3)),
         raceLaps: rival.ai.raceLaps,
         position: this.racePositions[i + 1] ?? i + 2,
+        racecraft: rival.ai.racecraftSnapshot(),
       };
     });
     return {
       state: this.state,
       quality: this.quality,
       weather: this.weather,
+      aiLevel: this.aiLevel,
       carModel: this.carModel,
       carName: CAR_MODELS[this.carModel].name,
       trackId: this.trackId,
@@ -1956,6 +1983,7 @@ export class Game {
       recover: () => this.recoverCar(false),
       setQuality: (q: QualityLevel) => this.applyQuality(q),
       setWeather: (weather: WeatherMode) => this.applyWeather(weather),
+      setAILevel: (level: AILevel) => this.setAILevel(level),
       setTrack: (track: TrackId) => this.setTrack(track),
       setCarModel: (model: CarModelId) => this.setCarModel(model),
       skipCountdown: () => this.cancelCountdown(),

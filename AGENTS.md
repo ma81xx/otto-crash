@@ -45,6 +45,7 @@ public/                     font locali, fonts.css, favicon, manifest.webmanifes
 src/game/
   game.ts                   loop, passi fissi, contatti, punteggio, giri, regia UI
   ai.ts                     griglia di partenza e pilota automatico delle rivali
+  ai-racecraft.ts           livelli AI, boost dietro, pressione e contatti mirati (puro, testato)
   race.ts                   giri di gara, progresso continuo e classifica (testata)
   countdown.ts              fasi e tempi del countdown di partenza (testata)
   fullscreen.ts             Fullscreen API, stato schermo intero/PWA standalone
@@ -76,6 +77,7 @@ src/game/
 tests/deformation.test.ts   test unitari su deformazione, frattura, tempo
 tests/input.test.ts         test unitari su input touch e smorzamento assi
 tests/ai.test.ts            test unitari su griglia di partenza e sterzo IA
+tests/ai-racecraft.test.ts  test unitari su livelli AI, boost, tentativi e contatti
 tests/slowmo.test.ts        test unitari su soglie di attivazione rallentatore
 tests/performance.test.ts   test unitari su risoluzione adattiva e device modesti
 tests/race.test.ts          test unitari su giri, progresso e posizioni di gara
@@ -197,6 +199,16 @@ docs/screenshots/           screenshot usati nel README (versionati)
 - `steerToPoint()`, `gridSlot()`, `cornerLineBias()` e `cornerEntrySpeedLimit()` sono
   funzioni pure testate in `tests/ai.test.ts`. Lo sterzo positivo è a destra; non
   invertire la convenzione.
+- Livello avversari in `ai-racecraft.ts` (`BASE`, `MEDIO`, `AGGRESSIVO`, chiave
+  `otto.ai.v1`): `BASE` resta la guida precedente senza boost né contatti mirati.
+  Dal livello `MEDIO` le rivali dietro al giocatore ricevono un boost leggero e
+  temporaneo sul solo limite di punta; i tentativi falliti accumulano frustrazione
+  (con decadimento e azzeramento dopo un sorpasso riuscito). `AGGRESSIVO` usa lo
+  stesso boost di `MEDIO`, ma insiste più a lungo e, dopo più fallimenti, può cercare
+  sportellate e tocchi sul quarto posteriore. Il contatto passa sempre dalla fisica
+  normale: nessuna forza extra, nessun danno aggiuntivo e annullamento con delta di
+  velocità elevato o giocatore distrutto. Il livello non cambia `pace`, `maxSpeed`,
+  aderenza o danni.
 - I `ContactBurst` sono per auto (`carIndex`) e per sorgente (`wall`, `pillar`, `car`
   con `otherCarIndex`). I danni si applicano a tutte le auto; punteggio, shake,
   lampi e regia slow-motion solo al giocatore (`carIndex === 0`). L'audio degli urti

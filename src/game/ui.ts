@@ -1,6 +1,7 @@
 import type { FullscreenState } from "./fullscreen";
 import { TAU, clamp01, formatTime, padScore } from "./math";
 import { isWeatherMode, type WeatherMode } from "./weather";
+import { isAILevel, type AILevel } from "./ai-racecraft";
 import { CAR_MODELS, isCarModelId, type CarModelId } from "./car-models";
 import {
   createMinimapProjection,
@@ -20,6 +21,7 @@ export interface UIHandlers {
   onRestart: () => void;
   onQuality: (quality: QualityLevel) => void;
   onWeather: (weather: WeatherMode) => void;
+  onAILevel: (level: AILevel) => void;
   onTrack: (track: TrackId) => void;
   onCarModel: (model: CarModelId) => void;
   onAudioToggle: () => void;
@@ -156,6 +158,7 @@ export class GameUI {
   }> = [];
   private qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-quality]"));
   private weatherButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-weather]"));
+  private aiButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".seg-btn[data-ai-level]"));
   private carButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".car-btn[data-car-model]"));
   private carNotes = Array.from(document.querySelectorAll<HTMLElement>(".car-picker-note"));
   private trackButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(".track-btn[data-track]"));
@@ -181,6 +184,12 @@ export class GameUI {
       btn.addEventListener("click", () => {
         const w = btn.dataset.weather;
         if (isWeatherMode(w)) handlers.onWeather(w);
+      });
+    }
+    for (const btn of this.aiButtons) {
+      btn.addEventListener("click", () => {
+        const level = btn.dataset.aiLevel;
+        if (isAILevel(level)) handlers.onAILevel(level);
       });
     }
     for (const btn of this.trackButtons) {
@@ -480,6 +489,14 @@ export class GameUI {
     this.app.dataset.weather = weather;
     this.app.classList.toggle("weather-rain", weather === "rain");
     this.app.classList.toggle("weather-night", weather === "night");
+  }
+
+  setAILevel(level: AILevel): void {
+    for (const btn of this.aiButtons) {
+      const active = btn.dataset.aiLevel === level;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    }
   }
 
   setAudioMuted(muted: boolean): void {
