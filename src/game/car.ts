@@ -17,6 +17,7 @@ import { COLLISION, interactionGroups, type TrackFrame } from "./track";
 import { clamp, clamp01, damp, lerp, mulberry32, smoothstep } from "./math";
 import { headlightEmissive, wheelSprayInterval, wheelSprayStrength } from "./weather";
 import { CAR_MODELS, type CarModelId } from "./car-models";
+import { distributeBraking, wheelFrictionSlip } from "./brake-balance";
 
 export interface CarInput {
   throttle: number;
@@ -354,6 +355,12 @@ export class Car {
     const handbrake = wrecked ? false : input.handbrake;
     const braking = input.brake > 0.02 && forwardSpeed > 0.8;
     const reversing = input.brake > 0.02 && forwardSpeed <= 0.8 && input.throttle < 0.05;
+    // In frenata alta e sterzata la forza cala e si sposta sull'anteriore.
+    // Freno a mano e auto distrutta restano sui valori storici.
+    const brakeDistribution =
+      braking && !handbrake && !wrecked
+        ? distributeBraking(input.brake, input.steer, forwardSpeed)
+        : null;
 
     // Motore: trazione integrale a prevalenza posteriore, limitatore di velocità.
     // Un'auto con integrità a zero non riceve più coppia e resta frenata.
@@ -391,14 +398,20 @@ export class Car {
       this.vehicle.setWheelEngineForce(i, force);
 
       let brake = brakeForce;
+      if (brakeDistribution) {
+        brake = spec.isFront ? brakeDistribution.front : brakeDistribution.rear;
+      }
       if (handbrake && !spec.isFront) brake += 185;
       if (handbrake && spec.isFront) brake += 18;
       this.vehicle.setWheelBrake(i, brake);
       this.vehicle.setWheelSteering(i, spec.isFront ? this.steerActual : 0);
 
       // Bloccando le ruote posteriori si perde aderenza laterale: derapata.
-      const rearLock = handbrake && !spec.isFront;
-      this.vehicle.setWheelFrictionSlip(i, spec.isFront ? 2.65 : rearLock ? 1.3 : 2.55);
+      // In frenata normale il posteriore guadagna invece tenuta per restare stabile.
+      this.vehicle.setWheelFrictionSlip(
+        i,
+        wheelFrictionSlip(spec.isFront, braking && !handbrake && !wrecked, handbrake),
+      );
     }
 
     // Forze aerodinamiche (reset obbligatorio: addForce persiste tra i passi)
