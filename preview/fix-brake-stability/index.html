@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0d14" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="application-name" content="OTTO" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OTTO" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta
+      name="description"
+      content="OTTO — scegli tra otto carrozzerie e tre tracciati, incluso il GP Vallata e il rally sterrato Alta Valle, e scatena incidenti spettacolari con deformazione della carrozzeria, detriti e regia slow-motion."
+    />
+    <title>OTTO — Crash Circuit</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="stylesheet" href="./fonts.css" />
+    <script type="module" crossorigin src="./assets/index-DRY5AoVa.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CCftDHDT.css">
+  </head>
+  <body>
+    <div id="app" class="app is-menu">
+      <canvas id="game" aria-label="Circuito di guida OTTO"></canvas>
+
+      <div class="screen-vignette" aria-hidden="true"></div>
+      <div id="weather-veil" class="weather-veil" aria-hidden="true">
+        <span class="weather-veil-drops"></span>
+      </div>
+      <div class="cinema-bars" aria-hidden="true">
+        <i class="bar bar-top"></i>
+        <i class="bar bar-bottom"></i>
+      </div>
+
+      <!-- ───────────── HUD ───────────── -->
+      <div id="hud" class="hud is-hidden">
+        <section class="hud-panel timing-card" aria-label="Tempi sul giro">
+          <div class="timing-main">
+            <span class="label"
+              >POS <b id="race-position" class="mono">5</b>/<span id="race-field">6</span> · GIRO
+              <b id="lap-count" class="mono">01</b></span
+            >
+            <span id="lap-time" class="mono time-big">00:00.000</span>
+          </div>
+          <div class="timing-sub">
+            <span class="label">MIGLIORE</span>
+            <span id="best-time" class="mono">--:--.---</span>
+          </div>
+        </section>
+
+        <div class="hud-top-center">
+          <div id="slowmo-badge" class="slowmo-badge">
+            <span class="pulse-dot"></span>
+            <span>RALLENTATORE</span>
+            <b id="slowmo-shot">REGIA 01</b>
+          </div>
+        </div>
+
+        <div id="countdown" class="countdown" role="status" aria-live="assertive" aria-hidden="true">
+          <span class="countdown-kicker">PARTENZA</span>
+          <strong id="countdown-label" class="countdown-label mono">3</strong>
+          <span id="countdown-note" class="countdown-note">SEMAFORO ROSSO</span>
+        </div>
+
+        <section class="hud-top-right">
+          <div class="hud-panel status-card">
+            <div class="status-score">
+              <span class="label">DANNI</span>
+              <span class="status-score-value"><b id="crash-score" class="mono">00000</b><small>PT</small></span>
+            </div>
+            <div class="status-integrity">
+              <div class="status-integrity-head">
+                <span class="label">INTEGRITÀ</span>
+                <span id="integrity-value" class="mono">100%</span>
+              </div>
+              <div class="integrity-bar"><i id="integrity-fill"></i></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="hud-panel minimap-card" aria-label="Minimappa del tracciato">
+          <canvas id="minimap-canvas" class="minimap-canvas" width="320" height="320" aria-hidden="true"></canvas>
+        </section>
+
+        <section class="drive-hud" aria-label="Contagiri, velocità e marcia">
+          <div class="tach">
+            <svg viewBox="0 0 180 180" aria-hidden="true">
+              <path class="gauge-shadow" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+              <path class="gauge-track" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+              <path id="rpm-arc" class="gauge-fill" d="M 27.6 126 A 72 72 0 1 1 152.4 126" pathLength="100" />
+            </svg>
+            <div class="tach-center">
+              <span id="speed-value" class="mono speed-number">000</span>
+              <span class="speed-unit">KM/H</span>
+              <span class="gear-chip">MARCIA <b id="gear-value" class="mono">N</b></span>
+              <span class="rpm-readout"><b id="rpm-value" class="mono">900</b> GIRI/MIN</span>
+            </div>
+          </div>
+        </section>
+
+        <div id="rival-markers" class="rival-markers" aria-hidden="true"></div>
+
+        <div id="toast" class="toast" role="status"></div>
+
+        <!-- ───────────── Comandi touch ───────────── -->
+        <div id="touch-controls" class="touch-controls" role="group" aria-label="Comandi di guida touch">
+          <div class="touch-actions">
+            <button type="button" class="touch-cmd" data-touch-command="camera" aria-label="Cambia telecamera">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="6.5" width="12.5" height="11" rx="2" />
+                <path d="M15.5 10.2 21 7.3v9.4l-5.5-2.9" />
+              </svg>
+              <span>CAMERA</span>
+            </button>
+            <button type="button" class="touch-cmd" data-touch-command="recover" aria-label="Recupera l'auto in pista">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.4 6.2" />
+                <path d="M20 5v6h-6" />
+              </svg>
+              <span>RECUPERA</span>
+            </button>
+            <button type="button" class="touch-cmd" data-touch-command="pause" aria-label="Metti in pausa">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 6v12M15 6v12" />
+              </svg>
+              <span>PAUSA</span>
+            </button>
+          </div>
+
+          <div class="touch-cluster touch-steer">
+            <button type="button" class="touch-btn touch-steer-btn" data-touch-action="left" aria-label="Sterza a sinistra">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+              <span class="touch-label">SINISTRA</span>
+            </button>
+            <button type="button" class="touch-btn touch-steer-btn" data-touch-action="right" aria-label="Sterza a destra">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+              <span class="touch-label">DESTRA</span>
+            </button>
+          </div>
+
+          <div class="touch-cluster touch-pedals">
+            <div class="touch-pedal-row">
+              <button type="button" class="touch-btn touch-brake" data-touch-action="brake" aria-label="Frena o vai in retromarcia">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l5 5 5-5M7 12.5l5 5 5-5" /></svg>
+                <span class="touch-label">FRENO</span>
+                <span class="touch-sub">RETRO</span>
+              </button>
+              <button type="button" class="touch-btn touch-throttle" data-touch-action="throttle" aria-label="Accelera">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 12.5l5-5 5 5M7 19l5-5 5 5" /></svg>
+                <span class="touch-label">GAS</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────── Didascalia cinematografica ───────────── -->
+      <div id="cinema-caption" class="cinema-caption" aria-hidden="true">
+        <span id="crash-kicker" class="cinema-kicker">INCIDENTE</span>
+        <strong id="crash-title" class="cinema-title">IMPATTO ANTERIORE</strong>
+        <span id="crash-meta" class="cinema-meta">REGIA 01 · ORBITALE</span>
+      </div>
+
+      <!-- ───────────── Menu principale ───────────── -->
+      <div id="menu" class="overlay menu-overlay">
+        <div class="menu-utility" aria-label="App e schermo">
+          <button id="install-btn" type="button" class="chip-btn menu-utility-btn" hidden>
+            <span class="install-icon" aria-hidden="true"></span>
+            <span class="chip-label">INSTALLA APP</span>
+          </button>
+          <button
+            id="menu-fullscreen-btn"
+            type="button"
+            class="chip-btn menu-utility-btn"
+            aria-pressed="false"
+            aria-label="Attiva schermo intero"
+            hidden
+          >
+            <span class="fullscreen-icon" aria-hidden="true"></span>
+            <span class="chip-label">SCHERMO INTERO</span>
+          </button>
+        </div>
+
+        <div class="menu-content">
+          <div class="brand-lockup">
+            <div class="brand-mark" aria-hidden="true"><span>8</span></div>
+            <div class="brand-text">
+              <span class="brand-kicker">CRASH CIRCUIT</span>
+              <span class="brand-name">OTTO</span>
+            </div>
+          </div>
+
+          <p class="menu-lede">
+            Otto carrozzerie, tre tracciati e nessuna curva al sicuro, dal tramonto alla notte sotto la pioggia.
+            Ogni urto lascia il segno: la carrozzeria si deforma, i pannelli volano, il tempo si ferma.
+          </p>
+
+          <ul class="feature-row" aria-label="Caratteristiche">
+            <li><i></i>8 modelli selezionabili</li>
+            <li><i></i>Mesh deformabile in tempo reale</li>
+            <li><i></i>Detriti e vetri fisici</li>
+          </ul>
+
+          <div class="menu-selectors">
+            <div class="menu-selectors-row">
+              <div class="segmented segmented-track" role="group" aria-label="Scegli il tracciato">
+                <span class="seg-label">PISTA</span>
+                <button type="button" class="seg-btn track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+                <button type="button" class="seg-btn track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+                <button type="button" class="seg-btn track-btn" data-track="rally" aria-pressed="false">RALLY</button>
+              </div>
+              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+                <span class="seg-label">METEO</span>
+                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+              </div>
+            </div>
+
+            <div class="segmented segmented-car" role="group" aria-label="Scegli il modello di auto">
+              <span class="seg-label">AUTO</span>
+              <button type="button" class="seg-btn car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+            </div>
+
+            <div class="segmented options-selector" role="group" aria-label="Opzioni">
+              <span class="seg-label">OPZIONI</span>
+              <span class="options-group" role="group" aria-label="Qualità grafica">
+                <span class="options-sublabel">GRAFICA</span>
+                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
+              </span>
+              <span class="options-separator" aria-hidden="true"></span>
+              <button id="menu-audio" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+              </button>
+              <button id="menu-slowmo" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
+              </button>
+            </div>
+          </div>
+
+          <div class="menu-actions">
+            <button id="start-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">ACCENDI IL MOTORE</span>
+              <span class="btn-meta desktop-only">Premi Invio</span>
+              <span class="btn-meta touch-only">Tocca per partire</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div class="footer-controls desktop-only">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> guida</span>
+            <span><kbd>Spazio</kbd> freno a mano</span>
+            <span><kbd>C</kbd> telecamera</span>
+            <span><kbd>R</kbd> recupera</span>
+            <span><kbd>F</kbd> schermo intero</span>
+            <span><kbd>P</kbd> pausa</span>
+          </div>
+          <div class="footer-controls touch-only">
+            <span><kbd>◀</kbd><kbd>▶</kbd> sterza</span>
+            <span><kbd>GAS</kbd> accelera</span>
+            <span><kbd>FRENO</kbd> frena / retro</span>
+          </div>
+          <span class="footer-note desktop-only">DESKTOP · THREE.JS + RAPIER · v1.0</span>
+          <span class="footer-note touch-only">TOUCH · THREE.JS + RAPIER · v1.0</span>
+        </div>
+      </div>
+
+      <!-- ───────────── Pausa ───────────── -->
+      <div id="pause" class="overlay pause-overlay pause-menu is-hidden">
+        <div class="menu-utility pause-utility" aria-label="Schermo">
+          <button
+            id="pause-fullscreen-btn"
+            type="button"
+            class="chip-btn menu-utility-btn"
+            aria-pressed="false"
+            aria-label="Attiva schermo intero"
+            hidden
+          >
+            <span class="fullscreen-icon" aria-hidden="true"></span>
+            <span class="chip-label">SCHERMO INTERO</span>
+          </button>
+        </div>
+
+        <div class="menu-content pause-content">
+          <div class="pause-heading">
+            <span class="eyebrow">SESSIONE IN PAUSA</span>
+            <h2>PAUSA</h2>
+          </div>
+
+          <div class="pause-stats">
+            <div><span class="label">MIGLIOR GIRO</span><b id="pause-best" class="mono">--:--.---</b></div>
+            <div><span class="label">INCIDENTI</span><b id="pause-crashes" class="mono">0</b></div>
+            <div><span class="label">PUNTEGGIO</span><b id="pause-score" class="mono">0</b></div>
+          </div>
+
+          <div class="menu-selectors pause-selectors">
+            <div class="menu-selectors-row">
+              <div class="segmented segmented-track" role="group" aria-label="Cambia tracciato e riparti">
+                <span class="seg-label">PISTA</span>
+                <button type="button" class="seg-btn track-btn is-active" data-track="otto" aria-pressed="true">OTTO</button>
+                <button type="button" class="seg-btn track-btn" data-track="gp" aria-pressed="false">GP VALLATA</button>
+                <button type="button" class="seg-btn track-btn" data-track="rally" aria-pressed="false">RALLY</button>
+              </div>
+              <div class="segmented segmented-weather" role="group" aria-label="Condizioni meteo">
+                <span class="seg-label">METEO</span>
+                <button type="button" class="seg-btn is-active" data-weather="sun" aria-pressed="true">SOLE</button>
+                <button type="button" class="seg-btn" data-weather="night" aria-pressed="false">NOTTE</button>
+                <button type="button" class="seg-btn" data-weather="rain" aria-pressed="false">PIOGGIA</button>
+              </div>
+            </div>
+
+            <div class="segmented segmented-car" role="group" aria-label="Cambia modello di auto">
+              <span class="seg-label">AUTO</span>
+              <button type="button" class="seg-btn car-btn is-active" data-car-model="originale" aria-pressed="true">STRADALE</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gt3" aria-pressed="false">GT3 CORSA</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="lambo" aria-pressed="false">TORO V12</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="ferrari" aria-pressed="false">ROSSA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="m3" aria-pressed="false">M-SPORT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="panda" aria-pressed="false">PANDA 4X4</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="porsche" aria-pressed="false">TARGA GT</button>
+              <button type="button" class="seg-btn car-btn" data-car-model="gclass" aria-pressed="false">GELÄNDE</button>
+            </div>
+
+            <div class="segmented options-selector" role="group" aria-label="Opzioni">
+              <span class="seg-label">OPZIONI</span>
+              <span class="options-group" role="group" aria-label="Qualità grafica">
+                <span class="options-sublabel">GRAFICA</span>
+                <button type="button" class="seg-btn" data-quality="high" aria-pressed="false">ALTA</button>
+                <button type="button" class="seg-btn is-active" data-quality="low" aria-pressed="true">PRESTAZIONI</button>
+              </span>
+              <span class="options-separator" aria-hidden="true"></span>
+              <button id="pause-audio" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="audio-icon" aria-hidden="true"></span> AUDIO ON
+              </button>
+              <button id="pause-slowmo" type="button" class="seg-btn option-toggle is-active" aria-pressed="true">
+                <span class="slowmo-icon" aria-hidden="true"></span> RALLENTATORE ON
+              </button>
+            </div>
+          </div>
+
+          <div class="pause-actions">
+            <button id="resume-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">RIPRENDI</span>
+              <span class="btn-meta desktop-only">P / Esc</span>
+              <span class="btn-meta touch-only">Tocca per riprendere</span>
+            </button>
+            <button id="restart-btn" type="button" class="btn btn-ghost">RIPARA E RICOMINCIA</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────── Fine gara ───────────── -->
+      <div id="race-over" class="overlay pause-overlay race-overlay is-hidden">
+        <div class="pause-card race-card">
+          <span class="eyebrow">CRASH DERBY · 8 GIRI</span>
+          <h2 id="race-title">GARA FINITA</h2>
+          <p id="race-subtitle" class="race-subtitle"></p>
+          <div class="pause-stats">
+            <div><span class="label">POSIZIONE</span><b id="race-final-position" class="mono">P1 / 6</b></div>
+            <div><span class="label">TEMPO</span><b id="race-time" class="mono">00:00.000</b></div>
+            <div><span class="label">DANNI</span><b id="race-score" class="mono">00000</b></div>
+          </div>
+          <div class="pause-actions">
+            <button id="race-restart-btn" type="button" class="btn btn-primary">
+              <span class="btn-label">NUOVA GARA</span>
+              <span class="btn-meta desktop-only">Invio</span>
+              <span class="btn-meta touch-only">Tocca per ripartire</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ───────────── Rotazione schermo ───────────── -->
+      <div id="rotate-hint" class="rotate-hint" role="status" aria-live="polite">
+        <div class="rotate-phone" aria-hidden="true"><i></i></div>
+        <span class="eyebrow">SCHERMO VERTICALE</span>
+        <h2>RUOTA IL TELEFONO</h2>
+        <p>OTTO si guida in orizzontale. Ruota lo smartphone per attivare i comandi touch.</p>
+      </div>
+
+      <!-- ───────────── Caricamento ───────────── -->
+      <div id="loading" class="loading-screen">
+        <div class="loading-mark"><span>8</span></div>
+        <p class="loading-title">OTTO</p>
+        <p class="loading-sub" id="loading-sub">PREPARAZIONE DELLA PISTA…</p>
+        <div class="loading-bar"><i></i></div>
+      </div>
+    </div>
+
+  </body>
+</html>
